@@ -31,8 +31,8 @@ USER node
 
 EXPOSE 3000
 
-# Basic liveness: is the port open? (HTTP 400 for GET /mcp without session is expected.)
+# Liveness: /healthz answers 200 without authentication.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "require('http').get('http://127.0.0.1:'+ (process.env.PORT||3000) +'/mcp', r => process.exit(0)).on('error', () => process.exit(1))"
+  CMD node -e "require('http').get('http://127.0.0.1:'+ (process.env.PORT||3000) +'/healthz', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
 
 CMD ["node", "build/index.js", "--http"]

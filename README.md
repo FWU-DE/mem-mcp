@@ -167,25 +167,33 @@ npm run start:http # Run the server (HTTP)
 
 ## HTTP Mode
 
-Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an HTTP service using Streamable HTTP transport.
+Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an HTTP service using Streamable HTTP transport. MCP is served on `/mcp` (and `/`); `/healthz` answers `200` without authentication.
 
 **Configuration** (via `.env` or environment variables):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `3000` | HTTP listen port |
-| `API_KEY` | *(unset)* | Bearer token for auth. If unset, auth is disabled. |
+| `HTTP_HOST` | `0.0.0.0` | Bind address |
+| `OAUTH_ISSUER` | *(unset)* | OIDC issuer (e.g. a Keycloak realm) whose JWTs are accepted. Enables the OAuth resource-server metadata. |
+| `OAUTH_AUDIENCE` | `mem-mcp,amb-mcp` | Comma-separated audiences; a token whose `aud` contains any of them is valid |
+| `OAUTH_JWKS_URI` | `<issuer>/protocol/openid-connect/certs` | JWKS used to verify token signatures |
+| `OAUTH_RESOURCE_URL` | `http://localhost:<PORT>/mcp` | Fallback resource URL advertised when the request's host is unusable or not allowed |
+| `HTTP_ALLOWED_HOSTS` | *(unset)* | Comma-separated Host allow-list (DNS-rebinding protection; also bounds the advertised resource URL) |
+| `HTTP_ALLOWED_ORIGINS` | *(unset)* | Comma-separated Origin allow-list for CORS |
 
-**Authentication:** When `API_KEY` is set, all `/mcp` requests must include `Authorization: Bearer <key>`. Without `API_KEY`, the server is open access.
+**Authentication** follows the same model as [nope-mcp](https://git.edufeed.org/edufeed/nope-mcp): the server is an OAuth 2.1 *resource server*, not an authorization server.
+
+- **No token → anonymous read session.** Every tool is a read-only wrapper over a public SPARQL endpoint, so there is nothing a token would unlock. Clients without OAuth support (LM Studio, curl, Open WebUI, …) connect with just the URL.
+- **Token supplied → it must be a valid JWT** from `OAUTH_ISSUER` (RS256, matching `iss` and `aud`). An invalid token gets `401` with a `WWW-Authenticate: Bearer resource_metadata="…"` challenge.
+- **OAuth discovery** is served at `/.well-known/oauth-protected-resource` (for `/`) and `/.well-known/oauth-protected-resource/mcp` (for `/mcp`) per RFC 9728, pointing at `OAUTH_ISSUER`. Clients that insist on OAuth (claude.ai custom connectors) use it; token issuance and client registration happen at the issuer, never here.
+- `API_KEY` from earlier versions is no longer supported and is ignored with a warning.
 
 **Client connection example:**
 
 ```bash
-# Test with MCP Inspector
+# Test with MCP Inspector — no credentials needed
 npx @modelcontextprotocol/inspector --url http://localhost:3000/mcp
-
-# With authentication
-npx @modelcontextprotocol/inspector --url http://localhost:3000/mcp --header "Authorization: Bearer your-secret-key-here"
 ```
 
 ## Deployment (Docker)
@@ -201,7 +209,7 @@ docker login git.edufeed.org
 
 # First-time setup: configure environment.
 cp .env.example .env
-# Set API_KEY to a random secret for production.
+# Set OAUTH_ISSUER / OAUTH_RESOURCE_URL / HTTP_ALLOWED_HOSTS for production (see HTTP Mode).
 
 # Deploy / update.
 docker compose pull
@@ -218,7 +226,9 @@ By default the container binds to `127.0.0.1:3000` on the host, so it's only rea
 Before exposing the service publicly:
 
 - **Pick a hostname.** Replace `mcp.example.org` in the reverse-proxy snippets below with your real FQDN and create the DNS record.
-- **Set `API_KEY`.** When unset, the server is open access — fine for stdio or LAN, not for the public internet. Generate one with `openssl rand -hex 32` and put it in `.env`. Clients then send `Authorization: Bearer <key>`.
+- **Decide on OAuth metadata.** Reads are anonymous either way. Set `OAUTH_ISSUER` (and `OAUTH_RESOURCE_URL=https://mcp.example.org/mcp`) if clients that require OAuth discovery, such as claude.ai custom connectors, should be able to connect; leave it unset for a purely anonymous endpoint.
+- **Set `HTTP_ALLOWED_HOSTS`** to your public hostname so the advertised resource URL cannot be steered by a forged `Host`/`X-Forwarded-Host` header.
+- **Rate-limit at the edge.** The endpoint is anonymous-public; cap requests per source IP in your reverse proxy.
 - **Pin the image tag.** `:latest` makes updates implicit. For deliberate rollouts, change `image:` in `docker-compose.yml` to a release tag (`:vX.Y.Z`) or commit pin (`:sha-<short>`) and bump it on purpose.
 - **Confirm registry access.** `git.edufeed.org/laoc/mem-mcp` may be private. If `docker compose pull` fails with `unauthorized`, run `docker login git.edufeed.org` once on the host (or set the package to public in Forgejo).
 - **Allow egress to the SPARQL endpoint.** The container must reach `https://sparql.mem.edufeed.org/sparql/` (or whatever `SPARQL_ENDPOINT` points at). If outbound traffic is firewalled, allow-list that host.
@@ -253,7 +263,7 @@ location /mcp {
 }
 ```
 
-Clients then connect to `https://mcp.example.org/mcp` with `Authorization: Bearer <API_KEY>`.
+Clients then connect to `https://mcp.example.org/mcp` — no credentials required. The proxy must forward `Host` (or `X-Forwarded-Host`) and `X-Forwarded-Proto`, as the snippets above do, so the OAuth metadata names the public URL.
 
 ## License
 

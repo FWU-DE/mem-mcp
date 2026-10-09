@@ -149,23 +149,28 @@ npm run start:http # HTTP mode
 
 ## HTTP Mode
 
-Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an HTTP service using Streamable HTTP transport.
+Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an HTTP service using Streamable HTTP transport. MCP on `/mcp` (and `/`), unauthenticated `/healthz`.
 
 **Configuration** (via `.env` or environment variables):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `3000` | HTTP listen port |
-| `API_KEY` | *(unset)* | Bearer token for auth. If unset, auth is disabled. |
+| `HTTP_HOST` | `0.0.0.0` | Bind address |
+| `OAUTH_ISSUER` | *(unset)* | OIDC issuer (Keycloak realm) whose JWTs are accepted; enables RFC 9728 metadata |
+| `OAUTH_AUDIENCE` | `mem-mcp,amb-mcp` | Accepted `aud` values (comma-separated) |
+| `OAUTH_JWKS_URI` | `<issuer>/protocol/openid-connect/certs` | JWKS for signature verification |
+| `OAUTH_RESOURCE_URL` | `http://localhost:<PORT>/mcp` | Fallback advertised resource URL |
+| `HTTP_ALLOWED_HOSTS` | *(unset)* | Host allow-list (DNS rebinding + bounds advertised URL) |
+| `HTTP_ALLOWED_ORIGINS` | *(unset)* | CORS origin allow-list |
 
-**Authentication:** When `API_KEY` is set, all `/mcp` requests must include `Authorization: Bearer <key>`. Without `API_KEY`, the server is open access.
+**Authentication (aligned with nope-mcp, `src/http.ts` + `src/transport/`):** the server is an OAuth *resource server*. No token → anonymous `mcp:read` session (all tools are read-only over a public SPARQL endpoint). Token supplied → must be a valid RS256 JWT from `OAUTH_ISSUER`, else `401` with `WWW-Authenticate: Bearer resource_metadata="…"`. PRM documents are served at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`, host-aware behind Traefik (`X-Forwarded-Host`/`-Proto`). There is deliberately NO static `API_KEY` and NO sigbit/mcp-auth-proxy in front: that proxy's DCR response returns `grant_types: null`, which breaks RFC 7591-strict clients like LM Studio (sigbit/mcp-auth-proxy#173).
+
+**Tests:** `npm test` (vitest, `test/transport/*.test.ts`) — covers anonymous access, JWT validation with a local JWKS, PRM/challenge URLs, forwarded-header hardening, session routing.
 
 **Client connection example:**
 
 ```bash
-# Test with MCP Inspector
+# No credentials needed
 npx @modelcontextprotocol/inspector --url http://localhost:3000/mcp
-
-# With authentication
-npx @modelcontextprotocol/inspector --url http://localhost:3000/mcp --header "Authorization: Bearer your-secret-key-here"
 ```
