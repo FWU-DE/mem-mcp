@@ -48,6 +48,21 @@ function graphsForBundesland(code: string): string[] {
 // with lp:LP_0000565 (children point back via lp:LP_0000566).
 const HAS_PART = "(obo:BFO_0000051|lp:LP_0000565)";
 
+/**
+ * Graph pattern binding `v` to a Lehrplan. Bavaria's Fachlehrplan class LP_0002043
+ * is not under LP_0000438 in any configured ontology graph (its superclass is
+ * LP_0000261 "Curriculares Element"); only the LehrplanPLUS wrapper LP_0000819 is,
+ * and that wrapper carries no Schulart/Schulfach. So the Fachlehrplan is added
+ * explicitly, and without a Schulart/Schulfach filter the wrapper is hidden
+ * (it would only repeat its Fachlehrplan).
+ */
+function lehrplanPattern(v: string, hideWrapper: boolean): string {
+  return (
+    `{ ?lpsubclass rdfs:subClassOf* lp:LP_0000438 . ${v} rdf:type ?lpsubclass } UNION { ${v} rdf:type lp:LP_0002043 }` +
+    (hideWrapper ? `\n  FILTER NOT EXISTS { ${v} rdf:type lp:LP_0000819 }` : "")
+  );
+}
+
 // --- Bundesland Lookup ---
 
 const BUNDESLAND_URI: Record<string, string> = {
@@ -399,8 +414,7 @@ PREFIX lp: <https://w3id.org/lehrplan/ontology/>
 SELECT DISTINCT ?s ?label
 ${fromClauses(graphs)}
 WHERE {
-  ?lpsubclass rdfs:subClassOf* lp:LP_0000438 .
-  ?s rdf:type ?lpsubclass .
+  ${lehrplanPattern("?s", !schulfach && !schulart)}
   ?s rdfs:label ?label .
   ${filters.join("\n  ")}
 }
@@ -721,8 +735,7 @@ PREFIX obo: <http://purl.obolibrary.org/obo/>
 SELECT DISTINCT ?lpLabel ?typeLabel ?nodeLabel ?node
 ${fromClauses(graphs)}
 WHERE {
-  ?lpsubclass rdfs:subClassOf* lp:LP_0000438 .
-  ?lp rdf:type ?lpsubclass .
+  ${lehrplanPattern("?lp", !schulfach && !schulart)}
   ?lp rdfs:label ?lpLabel .
   ${filters.join("\n  ")}
   ?lp ${HAS_PART}+ ?node .

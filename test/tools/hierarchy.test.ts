@@ -78,3 +78,32 @@ describe("hierarchy traversal uses BFO_0000051 or LP_0000565", () => {
     expect(q).toContain(`?lp ${HAS_PART}+ ?s .`);
   });
 });
+
+describe("Bavarian Fachlehrpläne (LP_0002043) count as Lehrpläne", () => {
+  const union = (v: string) =>
+    `{ ?lpsubclass rdfs:subClassOf* lp:LP_0000438 . ${v} rdf:type ?lpsubclass } UNION { ${v} rdf:type lp:LP_0002043 }`;
+  const wrapper = (v: string) => `FILTER NOT EXISTS { ${v} rdf:type lp:LP_0000819 }`;
+
+  it("find_lehrplaene with schulart/schulfach: UNION, wrapper not filtered (the filters exclude it)", async () => {
+    await client.callTool({
+      name: "find_lehrplaene",
+      arguments: { bundesland: "RP", schulart: "Gymnasium", schulfach: "Geographie" },
+    });
+    expect(lastQuery()).toContain(union("?s"));
+    expect(lastQuery()).not.toContain(wrapper("?s"));
+  });
+
+  it("find_lehrplaene without schulart/schulfach hides the LehrplanPLUS wrapper", async () => {
+    await client.callTool({ name: "find_lehrplaene", arguments: { bundesland: "RP" } });
+    expect(lastQuery()).toContain(union("?s"));
+    expect(lastQuery()).toContain(wrapper("?s"));
+  });
+
+  it("get_kompetenzen: UNION on ?lp, wrapper hidden without schulart/schulfach", async () => {
+    await client.callTool({ name: "get_kompetenzen", arguments: { bundesland: "RP", schulfach: "Mathematik" } });
+    expect(lastQuery()).toContain(union("?lp"));
+    expect(lastQuery()).not.toContain(wrapper("?lp"));
+    await client.callTool({ name: "get_kompetenzen", arguments: { bundesland: "RP" } });
+    expect(lastQuery()).toContain(wrapper("?lp"));
+  });
+});
