@@ -107,3 +107,31 @@ describe("Bavarian Fachlehrpläne (LP_0002043) count as Lehrpläne", () => {
     expect(lastQuery()).toContain(wrapper("?lp"));
   });
 });
+
+describe("list_bundeslaender", () => {
+  it("reads the ontology individuals and probes each configured state graph", async () => {
+    querySparql.mockResolvedValue({
+      head: { vars: ["code", "label", "hasData"] },
+      results: {
+        bindings: [
+          { code: { type: "literal", value: "BE" }, label: { type: "literal", value: "Berlin" }, hasData: { type: "literal", value: "0" } },
+          { code: { type: "literal", value: "RP" }, label: { type: "literal", value: "Rheinland-Pfalz" }, hasData: { type: "literal", value: "1" } },
+        ],
+      },
+    });
+    const res = await client.callTool({ name: "list_bundeslaender", arguments: {} });
+    const q = lastQuery();
+    expect(q).toContain("FROM <http://g/ontology>");
+    expect(q).toContain("FROM NAMED <http://g/rp>");
+    expect(q).not.toContain("FROM <http://g/rp>");
+    // the only LP_0000029 pattern is the per-state probe inside GRAPH ?g
+    expect(q.match(/LP_0000029/g)).toHaveLength(1);
+    expect(q).toContain("EXISTS { GRAPH ?g { ?s lp:LP_0000029 ?uri } }");
+    expect((res.content as { text: string }[])[0].text.split("\n")).toEqual([
+      "code | label | uri | hasData",
+      "---",
+      "BE | Berlin | https://w3id.org/lehrplan/ontology/LP_3000048 | false",
+      "RP | Rheinland-Pfalz | https://w3id.org/lehrplan/ontology/LP_3000046 | true",
+    ]);
+  });
+});

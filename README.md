@@ -7,7 +7,7 @@ An MCP (Model Context Protocol) server for querying the MEM (Metadata for Educat
 The server provides the following tools:
 
 1. **`sparql_query`** — Execute arbitrary SPARQL SELECT queries against the MEM triple store
-2. **`list_bundeslaender`** — List all German federal states available in the ontology
+2. **`list_bundeslaender`** — List all German federal states in the ontology (`code | label | uri | hasData`; `hasData` = this server has Lehrplan data for the state)
 3. **`list_schulfaecher`** — List all school subjects for a given state
 4. **`list_schularten`** — List all school types for a given state
 5. **`find_lehrplaene`** — Find curricula by state, optionally filtered by subject, school type, or grade level

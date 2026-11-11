@@ -255,24 +255,52 @@ export function createServer(): McpServer {
     {
       title: "List Bundesländer",
       description:
-        "List all German federal states (Bundesländer) available in the ontology with their codes and URIs.",
+        "List all German federal states (Bundesländer) in the ontology: code | label | uri | hasData. " +
+        "hasData = this server has Lehrplan data for the state.",
       inputSchema: {},
     },
     async () => {
       try {
+        // Read the 16 Bundesland individuals from the ontology graph and probe each
+        // configured state graph for data, instead of scanning every node that
+        // carries lp:LP_0000029 (6 s at FWU, 26 s on the mirror).
+        const stateGraphs = [...new Set(Object.values(STATE_GRAPHS))];
+        // Without FROM NAMED, GRAPH ?g would range over every graph in the store.
+        const probe = stateGraphs.length
+          ? "EXISTS { GRAPH ?g { ?s lp:LP_0000029 ?uri } }"
+          : "false";
+        // ?uri is not projected: Virtuoso returns one wrong URI for every row when it
+        // sits next to BIND(EXISTS …). The URI comes from BUNDESLAND_URI by code.
         const query = `
 PREFIX lp: <https://w3id.org/lehrplan/ontology/>
-SELECT DISTINCT ?uri ?label
-${fromClauses(ALL_GRAPHS)}
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+SELECT ?code ?label ?hasData
+FROM <${INFRA_GRAPHS[0]}>
+${stateGraphs.map((g) => `FROM NAMED <${g}>`).join("\n")}
 WHERE {
-  ?s lp:LP_0000029 ?uri .
-  ?uri rdfs:label ?label .
-  FILTER(lang(?label) = "de")
+  ?uri a owl:NamedIndividual ; rdfs:label ?label ; skos:altLabel ?code .
+  FILTER(lang(?label) = "de" && STRLEN(STR(?code)) = 2 && STRSTARTS(STR(?uri), "https://w3id.org/lehrplan/ontology/LP_30000"))
+  BIND(${probe} AS ?hasData)
 }
 ORDER BY ?label`;
 
         const results = await querySparql(query);
-        return { content: [{ type: "text", text: formatResults(results) }] };
+        const bindings = results.results.bindings.map((b) => {
+          const code = b.code.value.toUpperCase();
+          const has = b.hasData?.value;
+          return {
+            code: { type: "literal", value: code },
+            label: b.label,
+            uri: { type: "uri", value: BUNDESLAND_URI[code] ?? "" },
+            hasData: { type: "literal", value: String(has === "1" || has === "true") },
+          };
+        });
+        const text = formatResults({
+          head: { vars: ["code", "label", "uri", "hasData"] },
+          results: { bindings },
+        });
+        return { content: [{ type: "text", text }] };
       } catch (e) {
         return toolError(e instanceof Error ? e.message : String(e));
       }
