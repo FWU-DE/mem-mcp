@@ -71,12 +71,28 @@ describe("search", () => {
       .mockResolvedValue({ head: { vars: VARS }, results: { bindings: [] } });
     await search({ query: "Nachhaltigkeit", bundesland: "BY", schulart: "Gymnasium" });
     const q = lastQuery();
-    expect(q).toContain(`?lp lp:LP_0000029 <${BY}> .`);
-    expect(q).toContain("?lp lp:LP_0000812 <http://sa/gym> .");
     expect(q).not.toMatch(/OPTIONAL \{\s*\?lp \(obo:BFO_0000051\|lp:LP_0000565\)\+ \?s/);
     expect(q).toContain("FROM <http://g/by>");
-    // the limit must apply after filtering: no inner match subquery
-    expect(q).not.toContain("SELECT DISTINCT ?s ?label WHERE");
+    // match, walk-up and filters sit INSIDE the LIMIT-50 subquery (limit after filtering);
+    // ?lp is projected so the outer context decorates the same Lehrplan
+    const inner = q.match(/\{ SELECT DISTINCT \?s \?label \?lp WHERE \{ (.*?) \} ORDER BY \?s LIMIT 50 \}/)?.[1];
+    expect(inner).toBeDefined();
+    expect(inner).toContain(`bif:contains "'Nachhaltigkeit*'"`);
+    expect(inner).toContain("?lp (obo:BFO_0000051|lp:LP_0000565)+ ?s .");
+    expect(inner).toContain(`?lp lp:LP_0000029 <${BY}> .`);
+    expect(inner).toContain("?lp lp:LP_0000812 <http://sa/gym> .");
+    expect(inner).not.toContain("?sa0");
+    const outer = q.replace(inner!, "");
+    expect(outer).not.toContain(`<${BY}>`);
+    expect(outer).toContain("?lp lp:LP_0000812 ?sa .");
+  });
+
+  it("with bundesland only: the Schulart anchor sits inside the subquery", async () => {
+    querySparql.mockResolvedValue({ head: { vars: VARS }, results: { bindings: [] } });
+    await search({ query: "Wasser", bundesland: "BY" });
+    const inner = lastQuery().match(/\{ SELECT DISTINCT \?s \?label \?lp WHERE \{ (.*?) \} ORDER BY \?s LIMIT 50 \}/)?.[1];
+    expect(inner).toContain(`?lp lp:LP_0000029 <${BY}> .`);
+    expect(inner).toContain("?lp lp:LP_0000812 ?sa0 .");
   });
 
   it("reports no results", async () => {

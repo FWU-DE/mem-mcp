@@ -625,10 +625,9 @@ ORDER BY ?child`;
             const sfUri = await resolveSchulfachUri(schulfach, bl.uri, graphs);
             filters.push(`?lp lp:LP_0000537 <${sfUri}> .`);
           }
-          if (schulart) {
-            const saUri = await resolveSchulartUri(schulart, bl.uri, graphs);
-            filters.push(`?lp lp:LP_0000812 <${saUri}> .`);
-          }
+          // Without a Schulart filter the Lehrplan anchor still needs one (see below).
+          const saUri = schulart ? await resolveSchulartUri(schulart, bl.uri, graphs) : undefined;
+          filters.push(saUri ? `?lp lp:LP_0000812 <${saUri}> .` : "?lp lp:LP_0000812 ?sa0 .");
         } else if (schulfach || schulart) {
           return toolError("Bundesland is required when filtering by Schulfach or Schulart.");
         }
@@ -639,27 +638,30 @@ ORDER BY ?child`;
         // Match first, then walk up to the Lehrplan: Virtuoso times out when the path
         // starts from an unbound ?lp. Intermediate nodes (Lernbereich, BY's wrapper,
         // SN's Lehrplanfragment) carry lp:LP_0000029 too; only the Lehrplan itself
-        // also carries a Schulart. With filters the context is required so results
-        // stay inside the chosen Lehrplan set.
+        // also carries a Schulart.
         // shortcut: a state whose Lehrpläne carry no Schulart (BE's be/data, not configured) needs a different anchor.
-        const context = `
-    ?lp ${HAS_PART}+ ?s .
+        //
+        // The 50 matches are picked in a subquery first; the outer part only decorates
+        // them. Otherwise Virtuoso computes the context for every match before
+        // GROUP BY/LIMIT (unfiltered "Wasser": 17-19 s, BY-filtered: 4-7 s). With filters
+        // the walk-up and the filters sit inside the subquery, so the limit applies after
+        // filtering and ?lp is projected for the outer context to bind the same Lehrplan.
+        const match = `?s rdfs:label ?label . ?label bif:contains "${containsExpr}" .`;
+        const walkUp = `?lp ${HAS_PART}+ ?s .`;
+        const matches = filters.length
+          ? `{ SELECT DISTINCT ?s ?label ?lp WHERE { ${match} ${walkUp} ${filters.join(" ")} } ORDER BY ?s LIMIT 50 }`
+          : `{ SELECT DISTINCT ?s ?label WHERE { ${match} } ORDER BY ?s LIMIT 50 }`;
+        const decoration = `
     ?lp lp:LP_0000029 ?bl .
     ?lp lp:LP_0000812 ?sa .
-    ${filters.join("\n    ")}
     OPTIONAL { ?lp rdfs:label ?lpName . ${de("?lpName")} }
     OPTIONAL { ?bl rdfs:label ?blLabel . ${de("?blLabel")} }
     OPTIONAL { ?sa rdfs:label ?saLabel . ${de("?saLabel")} }
     OPTIONAL { ?lp lp:LP_0000537 ?sf . ?sf rdfs:label ?sfLabel . ${de("?sfLabel")} }
     OPTIONAL { ?lp lp:LP_0000026 ?js . ?js rdfs:label ?jsLabel . FILTER(STRSTARTS(STR(?jsLabel), "Jahrgang")) }`;
-
-        // Unfiltered: pick the 50 matches first, otherwise Virtuoso computes the OPTIONAL
-        // context for every match before GROUP BY/LIMIT (17-19 s on production graphs).
-        // Filtered: the limit must apply after the filter, so match and context stay joined.
-        const match = `?s rdfs:label ?label . ?label bif:contains "${containsExpr}" .`;
-        const matches = filters.length
-          ? match
-          : `{ SELECT DISTINCT ?s ?label WHERE { ${match} } ORDER BY ?s LIMIT 50 }`;
+        const context = filters.length
+          ? decoration.trim()
+          : `OPTIONAL {\n    ${walkUp}${decoration}\n  }`;
         // Jahrgangsstufe nodes may carry "Jahrgangsstufe 7" and "jg7": keep the long form.
         const sparql = `
 PREFIX lp: <https://w3id.org/lehrplan/ontology/>
@@ -674,7 +676,7 @@ WHERE {
     ?parent ${HAS_PART} ?s .
     ?parent rdfs:label ?parentName . ${de("?parentName")}
   }
-  ${filters.length ? context.trim() : `OPTIONAL {${context}\n  }`}
+  ${context}
 }
 GROUP BY ?s ?label ?lp
 ORDER BY ?s
