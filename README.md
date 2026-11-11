@@ -14,7 +14,9 @@ The server provides the following tools:
 6. **`get_lehrplan_tree`** — Get the hierarchical structure of a Lehrplan (bounded by `depth`, default 2, max 10)
 7. **`get_children`** — Get direct children of a specific node (for drilling down into a branch)
 8. **`get_kompetenzen`** — Flat catalogue of all descendant nodes (Kompetenzerwartungen, Lernbereiche, Inhalte, …) reachable from matching Lehrpläne, annotated with their class label. Takes the same filters as `find_lehrplaene`.
-9. **`search`** — Full-text search across all Lehrplan nodes by keyword (uses Virtuoso `bif:contains`), with optional Bundesland filter
+9. **`search`** — Full-text search across all Lehrplan nodes by keyword (uses Virtuoso `bif:contains`). Returns one row per match with its Lehrplan context: `s | label | parentLabel | lp | lpLabel | bundesland | schulart | schulfach | jahrgangsstufe`. Optional filters: `bundesland`, and with it `schulfach` and/or `schulart` — filtered results stay inside the matching Lehrpläne
+
+The hierarchy tools (`get_lehrplan_tree`, `get_children`, `get_kompetenzen`, `search`) follow parent → child edges via `(obo:BFO_0000051|lp:LP_0000565)`: `BFO_0000051` ("has part") is kept for ontology-level data, while the state exports (BY, RP, SN, …) use `lp:LP_0000565` (children point back via `lp:LP_0000566`).
 
 ## Installation
 
@@ -116,6 +118,12 @@ Arguments: { "query": "Wirbeltiere" }
 ```
 Tool: search
 Arguments: { "query": "Fische", "bundesland": "SN" }
+```
+
+### Search within one Schulart and Schulfach
+```
+Tool: search
+Arguments: { "query": "Nachhaltigkeit", "bundesland": "BY", "schulart": "Gymnasium", "schulfach": "Geographie" }
 ```
 
 ## Building a curriculum picker

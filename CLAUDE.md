@@ -35,9 +35,10 @@ PREFIX obo: <http://purl.obolibrary.org/obo/>
 
 ### Key Properties
 
-- `obo:BFO_0000051` — **has part** — the property the state data graphs (`by/data`, `sn/data`, `rp/data`, `bb/data`) actually use for parent → child relationships. Use this for tree traversal.
+- `lp:LP_0000565` — parent → child edge the state data graphs (`by/data`, `sn/data`, `rp/data`, …) actually use; children point back via `lp:LP_0000566`. `obo:BFO_0000051` does not occur on incoming edges of state entries.
+- `obo:BFO_0000051` — **has part** — kept for ontology-level data. The server traverses the hierarchy with the union `HAS_PART = (obo:BFO_0000051|lp:LP_0000565)` (`src/index.ts`); use the same union in hand-written queries.
 - `obo:BFO_0000050` — part of (inverse of `BFO_0000051`)
-- `lp:LP_0000008` — hat Teil; declared as `rdfs:subPropertyOf obo:BFO_0000051`. **State data graphs contain ZERO `lp:LP_0000008` triples** — Virtuoso does no automatic RDFS reasoning, so queries traversing the hierarchy MUST use `obo:BFO_0000051` (or include the `*/inferences` graphs, which are not configured by default).
+- `lp:LP_0000008` — hat Teil; declared as `rdfs:subPropertyOf obo:BFO_0000051`. **State data graphs contain ZERO `lp:LP_0000008` triples** — Virtuoso does no automatic RDFS reasoning, so queries traversing the hierarchy MUST use `(obo:BFO_0000051|lp:LP_0000565)` (or include the `*/inferences` graphs, which are not configured by default).
 - `lp:LP_0000026` — hat Jahrgangsstufe (grade level)
 - `lp:LP_0000029` — von Bundesland (state)
 - `lp:LP_0000537` — hat Schulfach (subject)
@@ -98,7 +99,9 @@ The triple store doesn't support automatic reasoning. Two consequences:
    ?lpsubclass rdfs:subClassOf* lp:LP_0000438 .
    ?s rdf:type ?lpsubclass .
    ```
-2. **Property hierarchy** — the materialised triple always uses the most specific OR the most general property, never both. For part-of, the data uses `obo:BFO_0000051` only — querying the sub-property `lp:LP_0000008` returns nothing. Either query the super-property directly, or add the per-state `*/inferences` graph (which materialises the inferred triples).
+2. **Property hierarchy** — the materialised triple always uses the most specific OR the most general property, never both. For part-of, the data uses `lp:LP_0000565` (state exports) or `obo:BFO_0000051` (ontology-level) — querying the sub-property `lp:LP_0000008` returns nothing. Either query the super-property directly, or add the per-state `*/inferences` graph (which materialises the inferred triples).
+
+**`search` context.** `search` matches first (`bif:contains`), then walks up with `HAS_PART+` to the Lehrplan — the ancestor carrying both `lp:LP_0000029` and `lp:LP_0000812` (intermediate Lernbereich / BY wrapper / SN Lehrplanfragment nodes carry `LP_0000029` too, but no Schulart). Never start that path from an unbound `?lp`: Virtuoso times out. It returns one row per match: `s | label | parentLabel | lp | lpLabel | bundesland | schulart | schulfach | jahrgangsstufe` (Jahrgangsstufen comma-joined, long `Jahrgangsstufe N` labels only). Filters `bundesland`, `schulfach`, `schulart` (the latter two require `bundesland`) sit on `?lp`, and make the context block required instead of OPTIONAL.
 
 ## MCP Tools
 

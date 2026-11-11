@@ -8,6 +8,7 @@ import {
   formatResults,
   requireEnv,
   SPARQL_ENDPOINT,
+  type SparqlResults,
 } from "./sparql.js";
 
 // --- Named Graphs ---
@@ -39,6 +40,13 @@ function graphsForBundesland(code: string): string[] {
   const stateGraph = STATE_GRAPHS[code];
   return stateGraph ? [...INFRA_GRAPHS, stateGraph] : [...INFRA_GRAPHS];
 }
+
+// --- Hierarchy ---
+
+// Parent → child containment. obo:BFO_0000051 ("has part") is kept for
+// ontology-level data; the state exports (BY, RP, SN, …) link parent → child
+// with lp:LP_0000565 (children point back via lp:LP_0000566).
+const HAS_PART = "(obo:BFO_0000051|lp:LP_0000565)";
 
 // --- Bundesland Lookup ---
 
@@ -158,6 +166,18 @@ LIMIT 1`;
     );
   }
   return results.results.bindings[0].uri.value;
+}
+
+/** One row per matched node; of duplicates keep the "Jahrgangsstufe 7" label over "jg7". */
+function onePerMatch(bindings: SparqlResults["results"]["bindings"]) {
+  const isLong = (b: (typeof bindings)[number] | undefined) =>
+    b?.jahrgangsstufe?.value.startsWith("Jahrgang") ?? false;
+  const byS = new Map<string, (typeof bindings)[number]>();
+  for (const b of bindings) {
+    const prev = byS.get(b.s.value);
+    if (!prev || (!isLong(prev) && isLong(b))) byS.set(b.s.value, b);
+  }
+  return [...byS.values()];
 }
 
 // --- Error wrapper ---
@@ -392,7 +412,7 @@ LIMIT 50`;
     {
       title: "Get Lehrplan Tree",
       description:
-        "Get the hierarchical structure (parent-child via obo:BFO_0000051 'has part') of a specific Lehrplan. " +
+        "Get the hierarchical structure (parent-child via obo:BFO_0000051 'has part' or lp:LP_0000565) of a specific Lehrplan. " +
         "Use a Lehrplan URI obtained from find_lehrplaene. " +
         "The depth parameter controls how many levels deep the tree goes (default 2). " +
         "Use get_children to drill deeper into specific nodes. " +
@@ -418,17 +438,17 @@ LIMIT 50`;
         for (let d = 1; d <= depth; d++) {
           if (d === 1) {
             unions.push(
-              `{ BIND(<${lehrplanUri}> AS ?parent) . ?parent obo:BFO_0000051 ?child . }`
+              `{ BIND(<${lehrplanUri}> AS ?parent) . ?parent ${HAS_PART} ?child . }`
             );
           } else {
             // Chain d-1 intermediate hops from root to ?parent, then ?parent -> ?child
             const steps: string[] = [];
-            steps.push(`<${lehrplanUri}> obo:BFO_0000051 ?step1 .`);
+            steps.push(`<${lehrplanUri}> ${HAS_PART} ?step1 .`);
             for (let i = 2; i < d; i++) {
-              steps.push(`?step${i - 1} obo:BFO_0000051 ?step${i} .`);
+              steps.push(`?step${i - 1} ${HAS_PART} ?step${i} .`);
             }
             steps.push(`BIND(?step${d - 1} AS ?parent)`);
-            steps.push(`?parent obo:BFO_0000051 ?child .`);
+            steps.push(`?parent ${HAS_PART} ?child .`);
             unions.push(`{ ${steps.join(" ")} }`);
           }
         }
@@ -475,7 +495,7 @@ ORDER BY ?parent ?child`;
     {
       title: "Get Children",
       description:
-        "Get the direct children of a specific node in the Lehrplan hierarchy (via obo:BFO_0000051 'has part'). " +
+        "Get the direct children of a specific node in the Lehrplan hierarchy (via obo:BFO_0000051 'has part' or lp:LP_0000565). " +
         "Use this to drill down into a specific branch after using get_lehrplan_tree.",
       inputSchema: {
         nodeUri: z
@@ -491,7 +511,7 @@ PREFIX obo: <http://purl.obolibrary.org/obo/>
 SELECT DISTINCT ?child ?childLabel
 ${fromClauses(ALL_GRAPHS)}
 WHERE {
-  <${nodeUri}> obo:BFO_0000051 ?child .
+  <${nodeUri}> ${HAS_PART} ?child .
   OPTIONAL { ?child rdfs:label ?childLabel . }
 }
 ORDER BY ?child`;
@@ -516,7 +536,8 @@ ORDER BY ?child`;
       title: "Search Lehrpläne",
       description:
         "Full-text search over Lehrplan node labels by keyword (Virtuoso bif:contains, prefix-matching — 'Fisch' also matches 'Fische'). " +
-        "Returns matching nodes with their parent Lehrplan for context. Optionally filter by Bundesland and/or Schulfach. " +
+        "Returns one row per matching node with its Lehrplan context: s | label | parentLabel | lp | lpLabel | bundesland | schulart | schulfach | jahrgangsstufe. " +
+        "Optional filters: bundesland, and (with bundesland) schulfach and/or schulart — filtered results stay inside the matching Lehrpläne. " +
         "NOTE: this matches LABEL TEXT, not concept type. Terms like 'Kompetenz' or 'Lernbereich' return no results because labels carry the competency wording itself (e.g. 'beschreiben…', 'erläutern…'), not the category name. " +
         "To list all competencies of a Lehrplan, use get_kompetenzen instead.",
       inputSchema: {
@@ -531,70 +552,88 @@ ORDER BY ?child`;
           .string()
           .optional()
           .describe(
-            "Optional: subject name in German (e.g. Biologie, Mathematik) to limit search to a specific subject"
+            "Optional: subject name in German (e.g. Biologie, Mathematik) to limit search to a specific subject (requires bundesland)"
+          ),
+        schulart: z
+          .string()
+          .optional()
+          .describe(
+            "Optional: school type name (e.g. Gymnasium, Grundschule) to limit search to a specific school type (requires bundesland)"
           ),
       },
     },
-    async ({ query, bundesland, schulfach }) => {
+    async ({ query, bundesland, schulfach, schulart }) => {
       try {
         let graphs: string[] = ALL_GRAPHS;
-        let blUri: string | undefined;
+        const filters: string[] = [];
         if (bundesland) {
           const bl = resolveBundesland(bundesland);
           graphs = graphsForBundesland(bl.code);
-          blUri = bl.uri;
+          filters.push(`?lp lp:LP_0000029 <${bl.uri}> .`);
+          if (schulfach) {
+            const sfUri = await resolveSchulfachUri(schulfach, bl.uri, graphs);
+            filters.push(`?lp lp:LP_0000537 <${sfUri}> .`);
+          }
+          if (schulart) {
+            const saUri = await resolveSchulartUri(schulart, bl.uri, graphs);
+            filters.push(`?lp lp:LP_0000812 <${saUri}> .`);
+          }
+        } else if (schulfach || schulart) {
+          return toolError("Bundesland is required when filtering by Schulfach or Schulart.");
         }
 
         const containsExpr = query.trim().split(/\s+/).map(w => `'${w.replace(/'/g, "")}*'`).join(" AND ");
+        const de = (v: string) => `FILTER(lang(${v}) = "de" || lang(${v}) = "")`;
 
-        let sparql: string;
-        if (schulfach) {
-          if (!blUri) {
-            return toolError("Bundesland is required when filtering by Schulfach.");
-          }
-          const sfUri = await resolveSchulfachUri(schulfach, blUri, graphs);
-          sparql = `
+        // Match first, then walk up to the Lehrplan: Virtuoso times out when the path
+        // starts from an unbound ?lp. Intermediate nodes (Lernbereich, BY's wrapper,
+        // SN's Lehrplanfragment) carry lp:LP_0000029 too; only the Lehrplan itself
+        // also carries a Schulart. With filters the context is required so results
+        // stay inside the chosen Lehrplan set.
+        const context = `
+    ?lp ${HAS_PART}+ ?s .
+    ?lp lp:LP_0000029 ?bl .
+    ?lp lp:LP_0000812 ?sa .
+    ${filters.join("\n    ")}
+    OPTIONAL { ?lp rdfs:label ?lpName . ${de("?lpName")} }
+    OPTIONAL { ?bl rdfs:label ?blLabel . ${de("?blLabel")} }
+    OPTIONAL { ?sa rdfs:label ?saLabel . ${de("?saLabel")} }
+    OPTIONAL { ?lp lp:LP_0000537 ?sf . ?sf rdfs:label ?sfLabel . ${de("?sfLabel")} }
+    OPTIONAL { ?lp lp:LP_0000026 ?js . ?js rdfs:label ?jsLabel . FILTER(STRSTARTS(STR(?jsLabel), "Jahrgang")) }`;
+
+        // Jahrgangsstufe nodes may carry "Jahrgangsstufe 7" and "jg7": keep the long form.
+        const sparql = `
 PREFIX lp: <https://w3id.org/lehrplan/ontology/>
 PREFIX obo: <http://purl.obolibrary.org/obo/>
-SELECT DISTINCT ?s ?label ?lp ?lpLabel
-${fromClauses(graphs)}
-WHERE {
-  ?s rdfs:label ?label .
-  ?label bif:contains "${containsExpr}" .
-  ?lp obo:BFO_0000051+ ?s .
-  ?lp lp:LP_0000537 <${sfUri}> .
-  ?lp rdfs:label ?lpLabel .
-}
-ORDER BY ?s
-LIMIT 50`;
-        } else {
-          sparql = `
-PREFIX lp: <https://w3id.org/lehrplan/ontology/>
-PREFIX obo: <http://purl.obolibrary.org/obo/>
-SELECT DISTINCT ?s ?label ?parent ?parentLabel
+SELECT ?s ?label (SAMPLE(?parentName) AS ?parentLabel) ?lp (SAMPLE(?lpName) AS ?lpLabel)
+  (SAMPLE(?blLabel) AS ?bundesland) (SAMPLE(?saLabel) AS ?schulart)
+  (SAMPLE(?sfLabel) AS ?schulfach) (GROUP_CONCAT(DISTINCT ?jsLabel; separator=", ") AS ?jahrgangsstufe)
 ${fromClauses(graphs)}
 WHERE {
   ?s rdfs:label ?label .
   ?label bif:contains "${containsExpr}" .
   OPTIONAL {
-    ?parent obo:BFO_0000051 ?s .
-    ?parent rdfs:label ?parentLabel .
+    ?parent ${HAS_PART} ?s .
+    ?parent rdfs:label ?parentName .
   }
+  ${filters.length ? context.trim() : `OPTIONAL {${context}\n  }`}
 }
+GROUP BY ?s ?label ?lp
 ORDER BY ?s
 LIMIT 50`;
-        }
 
         const results = await querySparql(sparql);
-        if (results.results.bindings.length === 0) {
+        const raw = results.results.bindings.length;
+        if (raw === 0) {
           return {
             content: [
               { type: "text", text: `No results found for "${query}".` },
             ],
           };
         }
+        results.results.bindings = onePerMatch(results.results.bindings);
         let text = formatResults(results);
-        if (results.results.bindings.length === 50) {
+        if (raw === 50) {
           text += "\n\n(Results limited to 50. Try a more specific query or add filters.)";
         }
         return { content: [{ type: "text", text }] };
@@ -610,7 +649,7 @@ LIMIT 50`;
     {
       title: "Get Kompetenzen",
       description:
-        "List all educational content of matching Lehrpläne as a flat catalogue: every descendant node (Kompetenzerwartung, Lernbereich, Inhalt zu den Kompetenzen, …) reachable via obo:BFO_0000051+ together with its class label (e.g. 'Kompetenzerwartung (BY)') and its parent Lehrplan label. " +
+        "List all educational content of matching Lehrpläne as a flat catalogue: every descendant node (Kompetenzerwartung, Lernbereich, Inhalt zu den Kompetenzen, …) reachable via (obo:BFO_0000051|lp:LP_0000565)+ together with its class label (e.g. 'Kompetenzerwartung (BY)') and its parent Lehrplan label. " +
         "This is the right tool for 'Welche Kompetenzen werden in <Bundesland> im Fach <X> in der <Schulart> der Jahrgangsstufe <N> entwickelt?'-style questions. " +
         "Takes the same filters as find_lehrplaene (bundesland required; schulfach, schulart, jahrgangsstufe optional). " +
         "If multiple Lehrpläne match the filter set, results are merged — narrow the filters if the response is truncated.",
@@ -669,7 +708,7 @@ WHERE {
   ?lp rdf:type ?lpsubclass .
   ?lp rdfs:label ?lpLabel .
   ${filters.join("\n  ")}
-  ?lp obo:BFO_0000051+ ?node .
+  ?lp ${HAS_PART}+ ?node .
   ?node rdfs:label ?nodeLabel .
   ?node rdf:type ?type .
   ?type rdfs:label ?typeLabel .
