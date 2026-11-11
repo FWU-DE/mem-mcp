@@ -168,16 +168,25 @@ LIMIT 1`;
   return results.results.bindings[0].uri.value;
 }
 
-/** One row per matched node; of duplicates keep the "Jahrgangsstufe 7" label over "jg7". */
+/**
+ * One row per matched node; of duplicates keep the "Jahrgangsstufe 7" label over "jg7".
+ * GROUP_CONCAT sorts grades as text ("1, 10, 2"), so re-sort them by number.
+ */
 function onePerMatch(bindings: SparqlResults["results"]["bindings"]) {
   const isLong = (b: (typeof bindings)[number] | undefined) =>
     b?.jahrgangsstufe?.value.startsWith("Jahrgang") ?? false;
+  const grade = (label: string) => Number(label.match(/(\d+)\s*$/)?.[1] ?? Infinity);
   const byS = new Map<string, (typeof bindings)[number]>();
   for (const b of bindings) {
     const prev = byS.get(b.s.value);
     if (!prev || (!isLong(prev) && isLong(b))) byS.set(b.s.value, b);
   }
-  return [...byS.values()];
+  return [...byS.values()].map((b) => {
+    const js = b.jahrgangsstufe;
+    if (!js?.value.includes(", ")) return b;
+    const sorted = js.value.split(", ").sort((x, y) => grade(x) - grade(y)).join(", ");
+    return { ...b, jahrgangsstufe: { ...js, value: sorted } };
+  });
 }
 
 // --- Error wrapper ---
@@ -590,6 +599,7 @@ ORDER BY ?child`;
         // SN's Lehrplanfragment) carry lp:LP_0000029 too; only the Lehrplan itself
         // also carries a Schulart. With filters the context is required so results
         // stay inside the chosen Lehrplan set.
+        // shortcut: a state whose Lehrpläne carry no Schulart (BE's be/data, not configured) needs a different anchor.
         const context = `
     ?lp ${HAS_PART}+ ?s .
     ?lp lp:LP_0000029 ?bl .
@@ -601,6 +611,13 @@ ORDER BY ?child`;
     OPTIONAL { ?lp lp:LP_0000537 ?sf . ?sf rdfs:label ?sfLabel . ${de("?sfLabel")} }
     OPTIONAL { ?lp lp:LP_0000026 ?js . ?js rdfs:label ?jsLabel . FILTER(STRSTARTS(STR(?jsLabel), "Jahrgang")) }`;
 
+        // Unfiltered: pick the 50 matches first, otherwise Virtuoso computes the OPTIONAL
+        // context for every match before GROUP BY/LIMIT (17-19 s on production graphs).
+        // Filtered: the limit must apply after the filter, so match and context stay joined.
+        const match = `?s rdfs:label ?label . ?label bif:contains "${containsExpr}" .`;
+        const matches = filters.length
+          ? match
+          : `{ SELECT DISTINCT ?s ?label WHERE { ${match} } ORDER BY ?s LIMIT 50 }`;
         // Jahrgangsstufe nodes may carry "Jahrgangsstufe 7" and "jg7": keep the long form.
         const sparql = `
 PREFIX lp: <https://w3id.org/lehrplan/ontology/>
@@ -610,11 +627,10 @@ SELECT ?s ?label (SAMPLE(?parentName) AS ?parentLabel) ?lp (SAMPLE(?lpName) AS ?
   (SAMPLE(?sfLabel) AS ?schulfach) (GROUP_CONCAT(DISTINCT ?jsLabel; separator=", ") AS ?jahrgangsstufe)
 ${fromClauses(graphs)}
 WHERE {
-  ?s rdfs:label ?label .
-  ?label bif:contains "${containsExpr}" .
+  ${matches}
   OPTIONAL {
     ?parent ${HAS_PART} ?s .
-    ?parent rdfs:label ?parentName .
+    ?parent rdfs:label ?parentName . ${de("?parentName")}
   }
   ${filters.length ? context.trim() : `OPTIONAL {${context}\n  }`}
 }
@@ -633,6 +649,7 @@ LIMIT 50`;
         }
         results.results.bindings = onePerMatch(results.results.bindings);
         let text = formatResults(results);
+        // The raw row count hitting 50 is what signals truncation, even after the collapse.
         if (raw === 50) {
           text += "\n\n(Results limited to 50. Try a more specific query or add filters.)";
         }

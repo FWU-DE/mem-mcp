@@ -132,10 +132,13 @@ SELECT DISTINCT ?uri (SAMPLE(?l) AS ?label) WHERE {
 } GROUP BY ?uri ORDER BY ?label
 ```
 
-The Schulart filter is **optional on purpose**. Some states (RP, SN, …) don't
-tag every Lehrplan with a Schulart, so requiring `LP_0000812` silently hides
-real subjects. Give users an "Alle Schularten" sentinel that strips the
-filter (see the cascade UI section below).
+The Schulart filter is **optional on purpose**. In the current data BY, RP
+and SN tag every Lehrplan with a Schulart, but a state loaded later may not
+(Berlin's own `be/data` does not), and then requiring `LP_0000812` silently
+hides real subjects. What is missing today is the Schulfach: 317 of 533 SN
+Lehrpläne carry no `LP_0000537`, so they never appear under any subject.
+Give users an "Alle Schularten" sentinel that strips the filter (see the
+cascade UI section below).
 
 ### 4. `find_lehrplaene` — curricula matching all three filters
 
@@ -275,9 +278,10 @@ $effect(() => {
 In React you'd use `useEffect([bundeslandUri])`. Same shape, same reset
 behaviour.
 
-**The "Alle Schularten" sentinel.** Don't omit this. Some states tag every
-Lehrplan with a Schulart, others don't. If you require a Schulart selection,
-RP/SN users see suspiciously empty subject lists. The fix:
+**The "Alle Schularten" sentinel.** Don't omit this. BY, RP and SN tag every
+Lehrplan with a Schulart today, but a state without Schulart tags (e.g.
+Berlin's `be/data`) would show suspiciously empty subject lists if a Schulart
+selection were required. The fix:
 
 ```js
 const ANY_SCHULART = '__any__';

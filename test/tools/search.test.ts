@@ -60,6 +60,9 @@ describe("search", () => {
     expect(q).toContain("?parent (obo:BFO_0000051|lp:LP_0000565) ?s");
     expect(q).toMatch(/OPTIONAL \{\s*\?lp \(obo:BFO_0000051\|lp:LP_0000565\)\+ \?s/);
     expect(q).not.toMatch(/\?lp lp:LP_0000029 </);
+    // matches are limited before the context join (17–19 s on production graphs otherwise)
+    expect(q).toMatch(/\{ SELECT DISTINCT \?s \?label WHERE \{ \?s rdfs:label \?label \. \?label bif:contains [^}]*\} ORDER BY \?s LIMIT 50 \}/);
+    expect(q).toMatch(/\?parent rdfs:label \?parentName \. FILTER\(lang\(\?parentName\) = "de"/);
   });
 
   it("with bundesland + schulart: filters sit on ?lp and the context is required", async () => {
@@ -72,6 +75,13 @@ describe("search", () => {
     expect(q).toContain("?lp lp:LP_0000812 <http://sa/gym> .");
     expect(q).not.toMatch(/OPTIONAL \{\s*\?lp \(obo:BFO_0000051\|lp:LP_0000565\)\+ \?s/);
     expect(q).toContain("FROM <http://g/by>");
+    // the limit must apply after filtering: no inner match subquery
+    expect(q).not.toContain("SELECT DISTINCT ?s ?label WHERE");
+  });
+
+  it("reports no results", async () => {
+    querySparql.mockResolvedValue({ head: { vars: VARS }, results: { bindings: [] } });
+    expect(await search({ query: "xyzzy" })).toBe('No results found for "xyzzy".');
   });
 
   it("schulart without bundesland is refused", async () => {
@@ -101,5 +111,33 @@ describe("search", () => {
     expect(lines.slice(2)).toEqual([
       "http://by/1 | Nachhaltigkeit von Lebensmitteln | Ländliche Räume Europas | http://by/lp7 | Geographie 7 | Bayern | Gymnasium | Geographie | Jahrgangsstufe 7",
     ]);
+    expect(lines.join("\n")).not.toContain("Results limited");
+  });
+
+  it("sorts Jahrgangsstufen numerically", async () => {
+    querySparql.mockResolvedValue({
+      head: { vars: VARS },
+      results: {
+        bindings: [{
+          s: uri("http://rp/1"),
+          label: lit("Zahlen"),
+          jahrgangsstufe: lit("Jahrgangsstufe 1, Jahrgangsstufe 10, Jahrgangsstufe 2"),
+        }],
+      },
+    });
+    const text = await search({ query: "Zahl" });
+    expect(text).toContain("| Jahrgangsstufe 1, Jahrgangsstufe 2, Jahrgangsstufe 10");
+  });
+
+  it("notes the limit whenever the raw rows hit 50, even if fewer remain after the collapse", async () => {
+    const bindings = Array.from({ length: 50 }, (_, i) => ({
+      s: uri(`http://by/${i % 25}`),
+      label: lit("Wasser"),
+      jahrgangsstufe: lit(i < 25 ? "jg7" : "Jahrgangsstufe 7"),
+    }));
+    querySparql.mockResolvedValue({ head: { vars: VARS }, results: { bindings } });
+    const lines = (await search({ query: "Wasser" })).split("\n");
+    expect(lines.filter((l) => l.startsWith("http://by/"))).toHaveLength(25);
+    expect(lines.at(-1)).toBe("(Results limited to 50. Try a more specific query or add filters.)");
   });
 });
