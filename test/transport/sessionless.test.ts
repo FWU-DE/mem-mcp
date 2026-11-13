@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import { readFileSync } from "node:fs";
 import { createHttpServer, type HttpServerHandle } from "../../src/http.js";
+
+const packageVersion = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 
 const { querySparql } = vi.hoisted(() => {
   Object.assign(process.env, {
@@ -195,8 +198,9 @@ describe("spec revision 2026-07-28 (per-request _meta, no session)", () => {
     expect(res.status).toBe(200);
     const msg = await rpc(res);
     expect(toolNames(msg)).toEqual(legacy);
-    expect(typeof msg.result.ttlMs).toBe("number");
-    expect(["public", "private"]).toContain(msg.result.cacheScope);
+    // The list is the same for every caller and changes only with a deploy.
+    expect(msg.result.ttlMs).toBe(3_600_000);
+    expect(msg.result.cacheScope).toBe("public");
   });
 
   it("answers parallel calls that share a JSON-RPC id, each with its own result", async () => {
@@ -241,6 +245,29 @@ describe("spec revision 2026-07-28 (per-request _meta, no session)", () => {
     await res.text();
     const after = (await (await fetch(url.replace("/mcp", "/healthz"))).json()).sessions;
     expect(after).toBe(before);
+  });
+});
+
+describe("server version", () => {
+  it("is the package version, in initialize and in 2026-07-28 results", async () => {
+    expect(packageVersion).toBe("3.0.0");
+    const init = await rpc(
+      await post({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
+      })
+    );
+    expect(init.result.serverInfo.version).toBe(packageVersion);
+
+    const modern = await rpc(
+      await post(
+        { jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: envelope() } },
+        modernHeaders("server/discover")
+      )
+    );
+    expect(modern.result._meta["io.modelcontextprotocol/serverInfo"].version).toBe(packageVersion);
   });
 });
 
