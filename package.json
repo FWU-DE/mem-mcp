@@ -1,6 +1,6 @@
 {
   "name": "mem-ontologie-mcp",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "MCP server for querying the MEM Ontology via SPARQL",
   "type": "module",
   "main": "build/index.js",
