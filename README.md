@@ -204,6 +204,18 @@ Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an 
 npx @modelcontextprotocol/inspector --url http://localhost:3000/mcp
 ```
 
+**Standalone requests (no session).** A POST without `Mcp-Session-Id` that is not `initialize` is answered by itself: no handshake, no session, one plain JSON response, any number in parallel. The classic `initialize` + `Mcp-Session-Id` flow keeps working on the same endpoint; an unknown session id still gets `404`.
+
+```bash
+curl -s https://mcp.mem.edufeed.org/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2025-06-18' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_bundeslaender","arguments":{}}}'
+```
+
+This is the SDK 1.x stateless mode, the interim form of the session-less MCP revision 2026-07-28. The server does not speak that revision yet: `MCP-Protocol-Version: 2026-07-28` gets `400`, there is no `server/discover`, and `_meta` request metadata and the `Mcp-Method`/`Mcp-Name` headers are accepted but ignored.
+
 ## Deployment (Docker)
 
 A `Dockerfile` and `docker-compose.yml` are included for self-hosted deployment. The container runs the server in HTTP mode behind your own reverse proxy (TLS is expected to be terminated upstream).

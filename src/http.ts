@@ -5,6 +5,14 @@
  * Express app at both `/` and `/mcp` (POST/GET/DELETE, one shared session map)
  * plus an unauthenticated `/healthz`.
  *
+ * Two ways in, on the same endpoint:
+ *   - Classic (spec 2025-03-26 … 2025-06-18): `initialize` opens a session,
+ *     later requests carry its `Mcp-Session-Id`.
+ *   - Standalone: a POST without `Mcp-Session-Id` that is not `initialize` is
+ *     answered by itself, as plain JSON (the SDK's stateless mode). This is the
+ *     interim form of the session-less spec revision 2026-07-28, which the 1.x
+ *     SDK does not implement: `MCP-Protocol-Version: 2026-07-28` is refused.
+ *
  * Authentication follows nope-mcp's resource-server model:
  *   - A request WITHOUT a token gets an anonymous read session. All tools are
  *     read-only wrappers over a public SPARQL endpoint, so there is nothing a
@@ -58,8 +66,9 @@ export interface HttpServerOptions {
   /** Origin allow-list for DNS-rebinding protection. */
   allowedOrigins?: string[];
   /**
-   * Factory called once per new MCP session to build a fresh server. Receives
-   * the authenticated scopes (`['mcp:read']` for anonymous sessions).
+   * Factory called once per new MCP session, and once per standalone request,
+   * to build a fresh server. Receives the authenticated scopes (`['mcp:read']`
+   * for anonymous requests).
    */
   buildMcpServer: (ctx: { scopes: string[] }) => McpServer;
   /** Used in /healthz and the info document. */
@@ -246,9 +255,17 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
     const sessionId = typeof sid === "string" ? sid : undefined;
 
     let transport = sessionId ? transports.get(sessionId) : undefined;
+    const scopes = (res.locals.scopes as string[]) ?? [];
+    const rebindingProtection = {
+      enableDnsRebindingProtection: Boolean(
+        (allowedHosts && allowedHosts.length > 0) || (allowedOrigins && allowedOrigins.length > 0)
+      ),
+      allowedHosts,
+      allowedOrigins,
+    };
 
     if (!transport && isInitializeRequest(req.body)) {
-      const mcp = buildMcpServer({ scopes: (res.locals.scopes as string[]) ?? [] });
+      const mcp = buildMcpServer({ scopes });
 
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
@@ -256,11 +273,7 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
           if (transport) transports.set(id, transport);
           log(`Session initialized: ${id}`);
         },
-        enableDnsRebindingProtection: Boolean(
-          (allowedHosts && allowedHosts.length > 0) || (allowedOrigins && allowedOrigins.length > 0)
-        ),
-        allowedHosts,
-        allowedOrigins,
+        ...rebindingProtection,
       });
       transport.onclose = () => {
         if (transport?.sessionId) {
@@ -271,7 +284,21 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
       await mcp.connect(transport);
     }
 
-    if (!transport) return sessionNotFound(res);
+    if (!transport && sessionId) return sessionNotFound(res);
+
+    if (!transport) {
+      // Standalone request: no initialize, no session. It gets a server and a
+      // transport of its own, so any number run in parallel and nothing is
+      // kept once the response is out.
+      const mcp = buildMcpServer({ scopes });
+      transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+        ...rebindingProtection,
+      });
+      res.on("close", () => void mcp.close().catch(() => {}));
+      await mcp.connect(transport);
+    }
 
     try {
       await transport.handleRequest(req, res, req.body);
