@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const BY = "https://w3id.org/lehrplan/ontology/LP_3000051";
 
@@ -19,13 +18,7 @@ vi.mock("../../src/sparql.js", async (importOriginal) => ({
   querySparql,
 }));
 // index.ts starts a stdio server on import; keep it off the test's stdin/stdout.
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
-  StdioServerTransport: class {
-    async start() {}
-    async send() {}
-    async close() {}
-  },
-}));
+vi.mock("@modelcontextprotocol/server/stdio", () => ({ serveStdio: () => {} }));
 
 const lit = (value: string) => ({ type: "literal", value });
 const uri = (value: string) => ({ type: "uri", value });

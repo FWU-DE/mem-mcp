@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 const { querySparql } = vi.hoisted(() => {
   Object.assign(process.env, {
@@ -17,13 +16,7 @@ vi.mock("../../src/sparql.js", async (importOriginal) => ({
   querySparql,
 }));
 // index.ts starts a stdio server on import; keep it off the test's stdin/stdout.
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
-  StdioServerTransport: class {
-    async start() {}
-    async send() {}
-    async close() {}
-  },
-}));
+vi.mock("@modelcontextprotocol/server/stdio", () => ({ serveStdio: () => {} }));
 
 const HAS_PART = "(obo:BFO_0000051|lp:LP_0000565)";
 const ROOT = "http://rp/lehrplan-183-1";

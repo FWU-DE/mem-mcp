@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import {
   querySparql,
@@ -215,6 +215,10 @@ function toolError(msg: string) {
 
 // --- MCP Server Factory ---
 
+// Arguments are advertised as a closed object, as the zod 3 conversion did,
+// while unknown keys are still dropped instead of failing the call.
+const toolInput = <T extends z.ZodRawShape>(shape: T) => z.object(shape).meta({ additionalProperties: false });
+
 export function createServer(): McpServer {
   const server = new McpServer({
     name: "mem-ontology-server",
@@ -235,9 +239,9 @@ export function createServer(): McpServer {
           ...INFRA_GRAPHS.map((g) => `<${g}>`),
           ...Object.entries(STATE_GRAPHS).map(([code, g]) => `${code}: <${g}>`),
         ].join(", "),
-      inputSchema: {
+      inputSchema: toolInput({
         query: z.string().describe("The full SPARQL SELECT query to execute"),
-      },
+      }),
     },
     async ({ query }) => {
       try {
@@ -257,7 +261,7 @@ export function createServer(): McpServer {
       description:
         "List all German federal states (Bundesländer) in the ontology: code | label | uri | hasData. " +
         "hasData = this server has Lehrplan data for the state.",
-      inputSchema: {},
+      inputSchema: toolInput({}),
     },
     async () => {
       try {
@@ -315,13 +319,13 @@ ORDER BY ?label`;
       description:
         "List all school subjects (Schulfächer) for a Bundesland. " +
         "Accepts a state code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...).",
-      inputSchema: {
+      inputSchema: toolInput({
         bundesland: z
           .string()
           .describe(
             "State code (BY, SN, RP, ...) or name (Bayern, Sachsen, Rheinland-Pfalz, ...)"
           ),
-      },
+      }),
     },
     async ({ bundesland }) => {
       try {
@@ -356,13 +360,13 @@ ORDER BY ?label`;
       description:
         "List all school types (Schularten) for a Bundesland. " +
         "Accepts a state code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...).",
-      inputSchema: {
+      inputSchema: toolInput({
         bundesland: z
           .string()
           .describe(
             "State code (BY, SN, RP, ...) or name (Bayern, Sachsen, Rheinland-Pfalz, ...)"
           ),
-      },
+      }),
     },
     async ({ bundesland }) => {
       try {
@@ -396,7 +400,7 @@ ORDER BY ?label`;
       description:
         "Find curricula (Lehrpläne) by Bundesland, optionally filtered by Schulfach, Schulart, or Jahrgangsstufe. " +
         "Use state codes/names. For Schulfach and Schulart, use the German name as shown by the list tools.",
-      inputSchema: {
+      inputSchema: toolInput({
         bundesland: z
           .string()
           .describe("State code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...)"),
@@ -415,7 +419,7 @@ ORDER BY ?label`;
           .max(13)
           .optional()
           .describe("Optional: grade level (1-13)"),
-      },
+      }),
     },
     async ({ bundesland, schulfach, schulart, jahrgangsstufe }) => {
       try {
@@ -468,7 +472,7 @@ LIMIT 50`;
         "The depth parameter controls how many levels deep the tree goes (default 2). " +
         "Use get_children to drill deeper into specific nodes. " +
         "For the flat list of all competency-level labels (the typical 'welche Kompetenzen werden entwickelt?' question) prefer get_kompetenzen.",
-      inputSchema: {
+      inputSchema: toolInput({
         lehrplanUri: z.string().describe("URI of the Lehrplan (from find_lehrplaene results)"),
         depth: z
           .number()
@@ -477,7 +481,7 @@ LIMIT 50`;
           .max(10)
           .default(2)
           .describe("How many levels deep to retrieve (default 2)"),
-      },
+      }),
     },
     async ({ lehrplanUri, depth }) => {
       try {
@@ -548,11 +552,11 @@ ORDER BY ?parent ?child`;
       description:
         "Get the direct children of a specific node in the Lehrplan hierarchy (via obo:BFO_0000051 'has part' or lp:LP_0000565). " +
         "Use this to drill down into a specific branch after using get_lehrplan_tree.",
-      inputSchema: {
+      inputSchema: toolInput({
         nodeUri: z
           .string()
           .describe("URI of the node to get children for"),
-      },
+      }),
     },
     async ({ nodeUri }) => {
       try {
@@ -591,7 +595,7 @@ ORDER BY ?child`;
         "Optional filters: bundesland, and (with bundesland) schulfach and/or schulart — filtered results stay inside the matching Lehrpläne. " +
         "NOTE: this matches LABEL TEXT, not concept type. Terms like 'Kompetenz' or 'Lernbereich' return no results because labels carry the competency wording itself (e.g. 'beschreiben…', 'erläutern…'), not the category name. " +
         "To list all competencies of a Lehrplan, use get_kompetenzen instead.",
-      inputSchema: {
+      inputSchema: toolInput({
         query: z.string().describe("Search term (e.g. 'Fisch', 'Evolution')"),
         bundesland: z
           .string()
@@ -611,7 +615,7 @@ ORDER BY ?child`;
           .describe(
             "Optional: school type name (e.g. Gymnasium, Grundschule) to limit search to a specific school type (requires bundesland)"
           ),
-      },
+      }),
     },
     async ({ query, bundesland, schulfach, schulart }) => {
       try {
@@ -714,7 +718,7 @@ LIMIT 50`;
         "This is the right tool for 'Welche Kompetenzen werden in <Bundesland> im Fach <X> in der <Schulart> der Jahrgangsstufe <N> entwickelt?'-style questions. " +
         "Takes the same filters as find_lehrplaene (bundesland required; schulfach, schulart, jahrgangsstufe optional). " +
         "If multiple Lehrpläne match the filter set, results are merged — narrow the filters if the response is truncated.",
-      inputSchema: {
+      inputSchema: toolInput({
         bundesland: z
           .string()
           .describe("State code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...)"),
@@ -733,7 +737,7 @@ LIMIT 50`;
           .max(13)
           .optional()
           .describe("Optional: grade level (1-13)"),
-      },
+      }),
     },
     async ({ bundesland, schulfach, schulart, jahrgangsstufe }) => {
       try {
@@ -813,9 +817,8 @@ async function main() {
     const { startHttpServer } = await import("./http.js");
     startHttpServer(createServer);
   } else {
-    const server = createServer();
-    const transport = new StdioServerTransport();
-    await server.connect(transport);
+    // Serves both protocol eras: the client's opening message picks one.
+    serveStdio(() => createServer());
     console.error("MEM Ontology MCP Server running on stdio");
     console.error(`SPARQL endpoint: ${SPARQL_ENDPOINT}`);
     console.error(`Infrastructure graphs: ${INFRA_GRAPHS.join(", ")}`);

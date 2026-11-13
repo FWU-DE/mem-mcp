@@ -1,17 +1,17 @@
 /**
  * Streamable HTTP transport for the MEM Ontology MCP server.
  *
- * Mounts `@modelcontextprotocol/sdk`'s StreamableHTTPServerTransport behind an
- * Express app at both `/` and `/mcp` (POST/GET/DELETE, one shared session map)
- * plus an unauthenticated `/healthz`.
- *
- * Two ways in, on the same endpoint:
- *   - Classic (spec 2025-03-26 … 2025-06-18): `initialize` opens a session,
- *     later requests carry its `Mcp-Session-Id`.
- *   - Standalone: a POST without `Mcp-Session-Id` that is not `initialize` is
- *     answered by itself, as plain JSON (the SDK's stateless mode). This is the
- *     interim form of the session-less spec revision 2026-07-28, which the 1.x
- *     SDK does not implement: `MCP-Protocol-Version: 2026-07-28` is refused.
+ * One Express app serves MCP at both `/` and `/mcp`, plus an unauthenticated
+ * `/healthz`. The endpoint is dual-era; every POST is classified with the SDK's
+ * own `isLegacyRequest`:
+ *   - Spec revision 2026-07-28 (the request carries its protocol version in
+ *     `_meta`): served per request by `createMcpHandler` — no handshake, no
+ *     session, `server/discover`, header validation, cache hints.
+ *   - 2025-era revisions (no `_meta` version claim): the wiring this server
+ *     always had. `initialize` opens a session in the shared session map and
+ *     later requests carry its `Mcp-Session-Id` (POST/GET/DELETE). A POST
+ *     without a session id that is not `initialize` is answered by itself, as
+ *     plain JSON (stateless mode).
  *
  * Authentication follows nope-mcp's resource-server model:
  *   - A request WITHOUT a token gets an anonymous read session. All tools are
@@ -39,9 +39,8 @@ import type { AddressInfo } from "node:net";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { createMcpHandler, isInitializeRequest, isLegacyRequest, type McpServer } from "@modelcontextprotocol/server";
+import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
 
 import { AuthError, createJwtVerifier, type AuthContext } from "./transport/auth.js";
 import { buildProtectedResourceMetadata, protectedResourceMetadataUrl } from "./transport/prm.js";
@@ -66,8 +65,8 @@ export interface HttpServerOptions {
   /** Origin allow-list for DNS-rebinding protection. */
   allowedOrigins?: string[];
   /**
-   * Factory called once per new MCP session, and once per standalone request,
-   * to build a fresh server. Receives the authenticated scopes (`['mcp:read']`
+   * Factory called once per new MCP session, and once per request outside a
+   * session, to build a fresh server. Receives the authenticated scopes (`['mcp:read']`
    * for anonymous requests).
    */
   buildMcpServer: (ctx: { scopes: string[] }) => McpServer;
@@ -166,12 +165,46 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
     cors({
       origin: allowedOrigins && allowedOrigins.length > 0 ? allowedOrigins : "*",
       exposedHeaders: ["Mcp-Session-Id", "Mcp-Protocol-Version", "WWW-Authenticate"],
-      allowedHeaders: ["Content-Type", "Mcp-Session-Id", "Authorization", "Mcp-Protocol-Version"],
+      allowedHeaders: [
+        "Content-Type",
+        "Mcp-Session-Id",
+        "Authorization",
+        "Mcp-Protocol-Version",
+        "Mcp-Method",
+        "Mcp-Name",
+      ],
       methods: ["GET", "POST", "DELETE", "OPTIONS"],
     })
   );
 
-  const transports = new Map<string, StreamableHTTPServerTransport>();
+  const transports = new Map<string, NodeStreamableHTTPServerTransport>();
+
+  // 2026-07-28 requests. `legacy: "reject"` because 2025-era requests never
+  // reach it: they keep the session wiring below.
+  const modern = createMcpHandler(
+    ({ authInfo }) => buildMcpServer({ scopes: authInfo?.scopes ?? ANONYMOUS_SCOPES }),
+    { legacy: "reject" }
+  );
+  const serveModern = toNodeHandler(modern);
+
+  const rebindingProtection = {
+    enableDnsRebindingProtection: Boolean(
+      (allowedHosts && allowedHosts.length > 0) || (allowedOrigins && allowedOrigins.length > 0)
+    ),
+    allowedHosts,
+    allowedOrigins,
+  };
+  /** The Host/Origin check the 2025-era transports run themselves; `createMcpHandler` has none. */
+  const rebindingError = (req: Request): string | undefined => {
+    const { host, origin } = req.headers;
+    if (allowedHosts && allowedHosts.length > 0 && (!host || !allowedHosts.includes(host))) {
+      return `Invalid Host header: ${host}`;
+    }
+    if (allowedOrigins && allowedOrigins.length > 0 && origin && !allowedOrigins.includes(origin)) {
+      return `Invalid Origin header: ${origin}`;
+    }
+    return undefined;
+  };
 
   // /healthz stays unauthenticated and outside the session map.
   app.get("/healthz", (_req, res) => {
@@ -244,6 +277,8 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
     try {
       const ctx = await opts.auth.verify(token);
       res.locals.scopes = ctx.scopes;
+      // toNodeHandler hands `req.auth` to the 2026-07-28 server factory.
+      Object.assign(req, { auth: { token, clientId: ctx.sub, scopes: ctx.scopes } });
       next();
     } catch (err) {
       unauthorized(res, err instanceof AuthError ? err.status : 401, challengeFor(req));
@@ -251,23 +286,26 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
   };
 
   app.post(["/", "/mcp"], authMiddleware, async (req, res) => {
+    if (!(await isLegacyRequest(await toWebRequest(req, req.body), req.body))) {
+      const error = rebindingError(req);
+      if (error) {
+        res.status(403).json({ jsonrpc: "2.0", error: { code: -32000, message: error }, id: null });
+        return;
+      }
+      await serveModern(req, res, req.body);
+      return;
+    }
+
     const sid = req.headers["mcp-session-id"];
     const sessionId = typeof sid === "string" ? sid : undefined;
 
     let transport = sessionId ? transports.get(sessionId) : undefined;
     const scopes = (res.locals.scopes as string[]) ?? [];
-    const rebindingProtection = {
-      enableDnsRebindingProtection: Boolean(
-        (allowedHosts && allowedHosts.length > 0) || (allowedOrigins && allowedOrigins.length > 0)
-      ),
-      allowedHosts,
-      allowedOrigins,
-    };
 
     if (!transport && isInitializeRequest(req.body)) {
       const mcp = buildMcpServer({ scopes });
 
-      transport = new StreamableHTTPServerTransport({
+      transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
           if (transport) transports.set(id, transport);
@@ -291,7 +329,7 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
       // transport of its own, so any number run in parallel and nothing is
       // kept once the response is out.
       const mcp = buildMcpServer({ scopes });
-      transport = new StreamableHTTPServerTransport({
+      transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
         ...rebindingProtection,
@@ -351,6 +389,7 @@ export async function createHttpServer(opts: HttpServerOptions): Promise<HttpSer
         }
       }
       transports.clear();
+      await modern.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });

@@ -16,13 +16,7 @@ vi.mock("../../src/sparql.js", async (importOriginal) => ({
   querySparql,
 }));
 // index.ts starts a stdio server on import; keep it off the test's stdin/stdout.
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
-  StdioServerTransport: class {
-    async start() {}
-    async send() {}
-    async close() {}
-  },
-}));
+vi.mock("@modelcontextprotocol/server/stdio", () => ({ serveStdio: () => {} }));
 
 const headers = {
   "Content-Type": "application/json",
@@ -188,7 +182,7 @@ describe("spec revision 2026-07-28 (per-request _meta, no session)", () => {
     expect(res.status).toBe(200);
     const { result } = await rpc(res);
     expect(result.supportedVersions).toContain(MODERN);
-    expect(result.serverInfo.name).toBe("mem-ontology-server");
+    expect(result._meta["io.modelcontextprotocol/serverInfo"].name).toBe("mem-ontology-server");
     expect(result.capabilities.tools).toBeDefined();
   });
 
@@ -234,9 +228,17 @@ describe("spec revision 2026-07-28 (per-request _meta, no session)", () => {
     expect(error.data.supported).toContain(MODERN);
   });
 
+  it("asks for the per-request _meta when only the header names 2026-07-28", async () => {
+    const res = await post(call(1, "SELECT 1"), modernHeaders("tools/call", "sparql_query"));
+    expect(res.status).toBe(400);
+    expect((await rpc(res)).error.code).toBe(-32602);
+  });
+
   it("opens no session", async () => {
     const before = (await (await fetch(url.replace("/mcp", "/healthz"))).json()).sessions;
-    await (await post(modernCall(1, "SELECT 1"), modernHeaders("tools/call", "sparql_query"))).text();
+    const res = await post(modernCall(1, "SELECT 1"), modernHeaders("tools/call", "sparql_query"));
+    expect(res.status).toBe(200);
+    await res.text();
     const after = (await (await fetch(url.replace("/mcp", "/healthz"))).json()).sessions;
     expect(after).toBe(before);
   });

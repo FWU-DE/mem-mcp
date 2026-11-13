@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } from "jose";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { createHttpServer, type HttpServerHandle } from "../../src/http.js";
 import { createJwtVerifier } from "../../src/transport/auth.js";
 
@@ -24,6 +24,26 @@ const initBody = JSON.stringify({
     clientInfo: { name: "test-client", version: "0" },
   },
 });
+
+// A 2026-07-28 request: no handshake, protocol version in `_meta` and headers.
+const modernBody = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "server/discover",
+  params: {
+    _meta: {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": { name: "test-client", version: "0" },
+      "io.modelcontextprotocol/clientCapabilities": {},
+    },
+  },
+});
+const modernHeaders = {
+  "Content-Type": "application/json",
+  Accept: "application/json, text/event-stream",
+  "Mcp-Protocol-Version": "2026-07-28",
+  "Mcp-Method": "server/discover",
+};
 
 const jsonHeaders = {
   "Content-Type": "application/json",
@@ -133,6 +153,43 @@ describe("OAuth resource server", () => {
     expect(res.headers.get("www-authenticate")).toBeNull();
     expect(lastScopes).toEqual(["mcp:read", "mcp:extract"]);
   });
+
+  describe("on a 2026-07-28 request", () => {
+    it("serves it without any Authorization header, as anonymous read", async () => {
+      lastScopes = undefined;
+      const res = await fetch(`${base}/mcp`, { method: "POST", headers: modernHeaders, body: modernBody });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("www-authenticate")).toBeNull();
+      expect(lastScopes).toEqual(["mcp:read"]);
+    });
+
+    it("rejects a garbage token with 401 and the same challenge", async () => {
+      lastScopes = undefined;
+      const res = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { ...modernHeaders, Authorization: "Bearer not-a-jwt" },
+        body: modernBody,
+      });
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toBe(
+        `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`
+      );
+      expect((await res.json()).error.code).toBe(-32001);
+      expect(lastScopes).toBeUndefined();
+    });
+
+    it("accepts a valid signed token and hands its scopes to the server factory", async () => {
+      lastScopes = undefined;
+      const token = await sign("mcp:read mcp:extract");
+      const res = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { ...modernHeaders, Authorization: `Bearer ${token}` },
+        body: modernBody,
+      });
+      expect(res.status).toBe(200);
+      expect(lastScopes).toEqual(["mcp:read", "mcp:extract"]);
+    });
+  });
 });
 
 describe("host-aware metadata behind Traefik (RFC 9728)", () => {
@@ -189,6 +246,15 @@ describe("host-aware metadata behind Traefik (RFC 9728)", () => {
 
     afterAll(async () => {
       await restricted.close();
+    });
+
+    it("refuses a request whose Host is not in the list with 403, in either protocol era", async () => {
+      // fetch sends Host: 127.0.0.1:<port>, which is not on the allow-list.
+      const legacy = await fetch(`${restrictedBase}/mcp`, { method: "POST", headers: jsonHeaders, body: initBody });
+      expect(legacy.status).toBe(403);
+      const modern = await fetch(`${restrictedBase}/mcp`, { method: "POST", headers: modernHeaders, body: modernBody });
+      expect(modern.status).toBe(403);
+      expect((await modern.json()).error.message).toContain("Invalid Host header");
     });
 
     it("uses the requested host when it is allowed (case-insensitively)", async () => {

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -12,14 +11,12 @@ vi.hoisted(() => {
     GRAPH_STATE_BY: "http://g/by",
   });
 });
-// index.ts starts a stdio server on import; keep it off the test's stdin/stdout.
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
-  StdioServerTransport: class {
-    async start() {}
-    async send() {}
-    async close() {}
-  },
+vi.mock("../../src/sparql.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/sparql.js")>()),
+  querySparql: async () => ({ head: { vars: [] }, results: { bindings: [] } }),
 }));
+// index.ts starts a stdio server on import; keep it off the test's stdin/stdout.
+vi.mock("@modelcontextprotocol/server/stdio", () => ({ serveStdio: () => {} }));
 
 // What a model sees: names, order, titles, descriptions and input schemas of
 // every tool. The fixture was written from the server before the move to the
@@ -40,5 +37,10 @@ describe("tools/list", () => {
       writeFileSync(new URL("./tools-list.json", import.meta.url), JSON.stringify(tools, null, 2) + "\n");
     }
     expect(tools).toEqual(pinned);
+
+    // The schemas say additionalProperties: false, yet an unknown argument has
+    // always been dropped rather than failing the call.
+    const result = await client.callTool({ name: "get_children", arguments: { nodeUri: "http://x/1", extra: true } });
+    expect(result.isError).toBeFalsy();
   });
 });
