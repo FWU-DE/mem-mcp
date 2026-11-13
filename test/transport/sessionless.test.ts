@@ -112,7 +112,7 @@ describe("standalone requests (no initialize, no Mcp-Session-Id)", () => {
     expect(health.sessions).toBe(0);
   });
 
-  it("ignores the 2026-07-28 request metadata it does not implement yet", async () => {
+  it("still serves a 2025-era request that carries clientInfo in _meta but claims no version", async () => {
     const body = call(7, "SELECT 7");
     Object.assign(body.params, {
       _meta: {
@@ -149,12 +149,96 @@ describe("standalone requests (no initialize, no Mcp-Session-Id)", () => {
     expect(res.status).toBe(404);
   });
 
-  // Interim form: the SDK 1.x transport knows protocol versions up to
-  // 2025-06-18. When the server moves to an SDK that speaks 2026-07-28, this
-  // test is the one to flip.
-  it("refuses MCP-Protocol-Version 2026-07-28 with 400", async () => {
-    const res = await post(call(1, "SELECT 1"), { "Mcp-Protocol-Version": "2026-07-28" });
+});
+
+const MODERN = "2026-07-28";
+const envelope = (version = MODERN) => ({
+  "io.modelcontextprotocol/protocolVersion": version,
+  "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" },
+  "io.modelcontextprotocol/clientCapabilities": {},
+});
+const modernCall = (id: number, query: string) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: { name: "sparql_query", arguments: { query }, _meta: envelope() },
+});
+const modernHeaders = (method: string, name?: string) => ({
+  "Mcp-Protocol-Version": MODERN,
+  "Mcp-Method": method,
+  ...(name ? { "Mcp-Name": name } : {}),
+});
+
+describe("spec revision 2026-07-28 (per-request _meta, no session)", () => {
+  it("answers a tools/call with resultType and the server's identity", async () => {
+    const res = await post(modernCall(1, "SELECT 1"), modernHeaders("tools/call", "sparql_query"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("mcp-session-id")).toBeNull();
+    const msg = await rpc(res);
+    expect(msg.result.resultType).toBe("complete");
+    expect(msg.result.content[0].text).toContain("SELECT 1");
+    expect(msg.result._meta["io.modelcontextprotocol/serverInfo"].name).toBe("mem-ontology-server");
+  });
+
+  it("answers server/discover with the supported versions", async () => {
+    const res = await post(
+      { jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: envelope() } },
+      modernHeaders("server/discover")
+    );
+    expect(res.status).toBe(200);
+    const { result } = await rpc(res);
+    expect(result.supportedVersions).toContain(MODERN);
+    expect(result.serverInfo.name).toBe("mem-ontology-server");
+    expect(result.capabilities.tools).toBeDefined();
+  });
+
+  it("lists the same tools in the same order, with cache hints", async () => {
+    const legacy = toolNames(await rpc(await post({ jsonrpc: "2.0", id: 3, method: "tools/list" })));
+    const res = await post(
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: { _meta: envelope() } },
+      modernHeaders("tools/list")
+    );
+    expect(res.status).toBe(200);
+    const msg = await rpc(res);
+    expect(toolNames(msg)).toEqual(legacy);
+    expect(typeof msg.result.ttlMs).toBe("number");
+    expect(["public", "private"]).toContain(msg.result.cacheScope);
+  });
+
+  it("answers parallel calls that share a JSON-RPC id, each with its own result", async () => {
+    maxInFlight = 0;
+    const results = await Promise.all(
+      Array.from({ length: 8 }, async (_, i) => {
+        const res = await post(modernCall(1, `SELECT ${200 + i}`), modernHeaders("tools/call", "sparql_query"));
+        expect(res.status).toBe(200);
+        return (await rpc(res)).result.content[0].text as string;
+      })
+    );
+    results.forEach((text, i) => expect(text).toContain(`SELECT ${200 + i}`));
+    expect(maxInFlight).toBeGreaterThan(1);
+  });
+
+  it("rejects an Mcp-Name header that contradicts the body with HeaderMismatch", async () => {
+    const res = await post(modernCall(1, "SELECT 1"), modernHeaders("tools/call", "search"));
     expect(res.status).toBe(400);
+    expect((await rpc(res)).error.code).toBe(-32020);
+  });
+
+  it("rejects a protocol version it does not implement and names the ones it does", async () => {
+    const body = modernCall(1, "SELECT 1");
+    body.params._meta = envelope("2027-01-01");
+    const res = await post(body, { ...modernHeaders("tools/call", "sparql_query"), "Mcp-Protocol-Version": "2027-01-01" });
+    expect(res.status).toBe(400);
+    const { error } = await rpc(res);
+    expect(error.code).toBe(-32022);
+    expect(error.data.supported).toContain(MODERN);
+  });
+
+  it("opens no session", async () => {
+    const before = (await (await fetch(url.replace("/mcp", "/healthz"))).json()).sessions;
+    await (await post(modernCall(1, "SELECT 1"), modernHeaders("tools/call", "sparql_query"))).text();
+    const after = (await (await fetch(url.replace("/mcp", "/healthz"))).json()).sessions;
+    expect(after).toBe(before);
   });
 });
 
