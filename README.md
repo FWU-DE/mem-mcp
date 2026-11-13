@@ -156,7 +156,7 @@ A runnable reference implementation lives in [`examples/curriculum-picker-demo/`
 ## Architecture
 
 - **Transport:** stdio (default) or Streamable HTTP (`--http` flag)
-- **SDK:** `@modelcontextprotocol/sdk` with `McpServer` and `zod` schemas
+- **SDK:** the MCP v2 packages (`@modelcontextprotocol/server`, `@modelcontextprotocol/node`) with `McpServer` and `zod` 4 schemas
 - **Data source:** SPARQL endpoint (configurable via `SPARQL_ENDPOINT` env var)
 - **Runtime:** Node.js, TypeScript, ES modules
 
@@ -204,17 +204,27 @@ Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an 
 npx @modelcontextprotocol/inspector --url http://localhost:3000/mcp
 ```
 
-**Standalone requests (no session).** A POST without `Mcp-Session-Id` that is not `initialize` is answered by itself: no handshake, no session, one plain JSON response, any number in parallel. The classic `initialize` + `Mcp-Session-Id` flow keeps working on the same endpoint; an unknown session id still gets `404`.
+**Protocol revisions.** The endpoint is dual-era; the way a request opens decides how it is served:
+
+| Client sends | Served as |
+|---|---|
+| `_meta` with `io.modelcontextprotocol/protocolVersion: "2026-07-28"` | MCP revision 2026-07-28: no handshake, no session, one request = one answer. `server/discover`, `Mcp-Method`/`Mcp-Name` header validation, `resultType`, server identity in `_meta`, `ttlMs`/`cacheScope` on lists. |
+| `initialize` | A 2025-era session (revisions up to 2025-11-25): `Mcp-Session-Id`, GET stream, DELETE — what Claude Code, claude.ai and other deployed clients use. An unknown session id gets `404`. |
+| any other request without `_meta` version and without `Mcp-Session-Id` | Answered by itself as plain JSON under 2025-era rules (stateless mode). |
+
+A 2026-07-28 `tools/call`, several of which may run in parallel:
 
 ```bash
 curl -s https://mcp.mem.edufeed.org/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -H 'MCP-Protocol-Version: 2025-06-18' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_bundeslaender","arguments":{}}}'
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: list_bundeslaender' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_bundeslaender","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"curl","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
-This is the SDK 1.x stateless mode, the interim form of the session-less MCP revision 2026-07-28. The server does not speak that revision yet: `MCP-Protocol-Version: 2026-07-28` gets `400`, there is no `server/discover`, and `_meta` request metadata and the `Mcp-Method`/`Mcp-Name` headers are accepted but ignored.
+The headers must agree with the body (`400`, error `-32020` otherwise); an unsupported version gets `400` with error `-32022` and the supported versions. Authentication and the Host/Origin allow-lists apply to both eras alike. stdio serves both eras too: the client's first message picks one.
 
 ## Deployment (Docker)
 

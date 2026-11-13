@@ -7,7 +7,9 @@ MCP server that queries the MEM (Metadata for Education Media) ontology via a SP
 ## Architecture
 
 - **Transport:** stdio (default) or Streamable HTTP (`--http` flag)
-- **SDK:** `@modelcontextprotocol/sdk` — use `McpServer` from `server/mcp.js` with `registerTool()` and `zod` schemas
+- **SDK:** MCP v2 — `McpServer` from `@modelcontextprotocol/server` with `registerTool()` and `zod` 4 schemas (wrap arguments with `toolInput()` in `src/index.ts`). `@modelcontextprotocol/sdk` (v1) is a devDependency only: the test client that stands for deployed 2025-era clients.
+- **Protocol:** dual-era. Requests with a `_meta` protocol version are served per request as revision 2026-07-28 (`createMcpHandler`); everything else keeps the 2025-era wiring in `src/http.ts` (sessions via `initialize`, or one stateless answer). stdio uses `serveStdio`, which serves both. Never drop the 2025-era leg — claude.ai, Claude Code and edufeed-app depend on it.
+- **Tool definitions are pinned** in `test/tools/tools-list.json` (names, order, descriptions, input schemas). Change it only on purpose: `WRITE_TOOLS_LIST=1 npx vitest run test/tools/tools-list.test.ts`.
 - **Data source:** SPARQL endpoint at `http://sparql.mem.edufeed.org/sparql/`
 - **Runtime:** Node.js, TypeScript, ES modules
 
@@ -169,7 +171,7 @@ Run with `--http` flag (or `npm run start:http`) to expose the MCP server as an 
 
 **Authentication (aligned with nope-mcp, `src/http.ts` + `src/transport/`):** the server is an OAuth *resource server*. No token → anonymous `mcp:read` session (all tools are read-only over a public SPARQL endpoint). Token supplied → must be a valid RS256 JWT from `OAUTH_ISSUER`, else `401` with `WWW-Authenticate: Bearer resource_metadata="…"`. PRM documents are served at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`, host-aware behind Traefik (`X-Forwarded-Host`/`-Proto`). There is deliberately NO static `API_KEY` and NO sigbit/mcp-auth-proxy in front: that proxy's DCR response returns `grant_types: null`, which breaks RFC 7591-strict clients like LM Studio (sigbit/mcp-auth-proxy#173).
 
-**Tests:** `npm test` (vitest, `test/transport/*.test.ts`) — covers anonymous access, JWT validation with a local JWKS, PRM/challenge URLs, forwarded-header hardening, session routing.
+**Tests:** `npm test` (vitest, `test/transport/*.test.ts`) — covers anonymous access, JWT validation with a local JWKS, PRM/challenge URLs, forwarded-header hardening, session routing, standalone and 2026-07-28 requests (`sessionless.test.ts`), and real v1/v2 clients (`clients.test.ts`).
 
 **Client connection example:**
 
