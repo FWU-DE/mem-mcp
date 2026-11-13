@@ -43,6 +43,7 @@ import { createMcpHandler, isInitializeRequest, isLegacyRequest, type McpServer 
 import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
 
 import { AuthError, createJwtVerifier, type AuthContext } from "./transport/auth.js";
+import { SERVER_VERSION } from "./version.js";
 import { buildProtectedResourceMetadata, protectedResourceMetadataUrl } from "./transport/prm.js";
 
 export interface HttpServerOptions {
@@ -438,7 +439,7 @@ export function startHttpServer(createServer: () => McpServer): void {
     allowedHosts,
     allowedOrigins,
     serverName: "mem-ontology-server",
-    serverVersion: "0.0.1",
+    serverVersion: SERVER_VERSION,
     buildMcpServer: () => createServer(),
   })
     .then((handle) => {

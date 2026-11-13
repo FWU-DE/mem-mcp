@@ -10,6 +10,7 @@ import {
   SPARQL_ENDPOINT,
   type SparqlResults,
 } from "./sparql.js";
+import { SERVER_VERSION } from "./version.js";
 
 // --- Named Graphs ---
 
@@ -220,10 +221,12 @@ function toolError(msg: string) {
 const toolInput = <T extends z.ZodRawShape>(shape: T) => z.object(shape).meta({ additionalProperties: false });
 
 export function createServer(): McpServer {
-  const server = new McpServer({
-    name: "mem-ontology-server",
-    version: "0.0.1",
-  });
+  const server = new McpServer(
+    { name: "mem-ontology-server", version: SERVER_VERSION },
+    // 2026-07-28 cache hint. The tool list is the same for every caller (it
+    // does not depend on the token) and changes only with a deploy.
+    { cacheHints: { "tools/list": { ttlMs: 3_600_000, cacheScope: "public" } } }
+  );
 
   // Tool 1: Execute arbitrary SPARQL queries
   server.registerTool(
