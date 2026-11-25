@@ -18,7 +18,7 @@ vi.mock("../../src/sparql.js", async (importOriginal) => ({
 // index.ts starts a stdio server on import; keep it off the test's stdin/stdout.
 vi.mock("@modelcontextprotocol/server/stdio", () => ({ serveStdio: () => {} }));
 
-const HAS_PART = "(obo:BFO_0000051|lp:LP_0000565)";
+const HAS_PART = "lp:LP_0000565";
 const ROOT = "http://rp/lehrplan-183-1";
 
 let client: Client;
@@ -41,14 +41,14 @@ beforeEach(() => {
 
 const lastQuery = () => querySparql.mock.calls.at(-1)![0] as string;
 
-describe("hierarchy traversal uses BFO_0000051 or LP_0000565", () => {
+describe("hierarchy traversal uses LP_0000565 only", () => {
   it("get_lehrplan_tree: every level", async () => {
     await client.callTool({ name: "get_lehrplan_tree", arguments: { lehrplanUri: ROOT, depth: 3 } });
     const q = lastQuery();
     expect(q).toContain(`?parent ${HAS_PART} ?child . }`);
     expect(q).toContain(`<${ROOT}> ${HAS_PART} ?step1 .`);
     expect(q).toContain(`?step1 ${HAS_PART} ?step2 .`);
-    expect(q).not.toMatch(/obo:BFO_0000051 \?/);
+    expect(q).not.toContain("BFO_0000051");
   });
 
   it("get_children", async () => {

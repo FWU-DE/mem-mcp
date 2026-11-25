@@ -16,7 +16,7 @@ The server provides the following tools:
 8. **`get_kompetenzen`** — Flat catalogue of all descendant nodes (Kompetenzerwartungen, Lernbereiche, Inhalte, …) reachable from matching Lehrpläne, annotated with their class label. Takes the same filters as `find_lehrplaene`.
 9. **`search`** — Full-text search across all Lehrplan nodes by keyword (uses Virtuoso `bif:contains`). Returns one row per match with its Lehrplan context: `s | label | parentLabel | lp | lpLabel | bundesland | schulart | schulfach | jahrgangsstufe`. Optional filters: `bundesland`, and with it `schulfach` and/or `schulart` — filtered results stay inside the matching Lehrpläne
 
-The hierarchy tools (`get_lehrplan_tree`, `get_children`, `get_kompetenzen`, `search`) follow parent → child edges via `(obo:BFO_0000051|lp:LP_0000565)`: `BFO_0000051` ("has part") is kept for ontology-level data, while the state exports (BY, RP, SN, …) use `lp:LP_0000565` (children point back via `lp:LP_0000566`).
+The hierarchy tools (`get_lehrplan_tree`, `get_children`, `get_kompetenzen`, `search`) follow parent → child edges via `lp:LP_0000565` ("hat direkten Teil"), the edge every state data graph asserts (children point back via `lp:LP_0000566`). The transitive `obo:BFO_0000051` it specialises lives only in the reasoner's `*/inferences` graphs, which the server does not query.
 
 ## Installation
 
@@ -128,7 +128,7 @@ Arguments: { "query": "Nachhaltigkeit", "bundesland": "BY", "schulart": "Gymnasi
 
 ## Building a curriculum picker
 
-If you want to consume the same ontology from a web frontend — typically a Bundesland → Schulart → Schulfach → Lehrplan dropdown cascade with a topic-node tree — see [`docs/curriculum-picker.md`](docs/curriculum-picker.md). It documents the query templates, when you need a server proxy (CORS, mostly), and the gotchas (transitive `BFO_0000051` over-assertion, untagged labels, the optional Schulart filter).
+If you want to consume the same ontology from a web frontend — typically a Bundesland → Schulart → Schulfach → Lehrplan dropdown cascade with a topic-node tree — see [`docs/curriculum-picker.md`](docs/curriculum-picker.md). It documents the query templates, when you need a server proxy (CORS, mostly), and the gotchas (direct `LP_0000565` vs. inferred `BFO_0000051`, untagged labels, the optional Schulart filter).
 
 A runnable reference implementation lives in [`examples/curriculum-picker-demo/`](examples/curriculum-picker-demo/) — Node proxy plus vanilla-JS frontend, no build step. `node proxy.mjs`, then open `http://localhost:5174`.
 

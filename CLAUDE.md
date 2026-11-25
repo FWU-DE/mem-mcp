@@ -37,10 +37,10 @@ PREFIX obo: <http://purl.obolibrary.org/obo/>
 
 ### Key Properties
 
-- `lp:LP_0000565` — parent → child edge the state data graphs (`by/data`, `sn/data`, `rp/data`, …) actually use; children point back via `lp:LP_0000566`. `obo:BFO_0000051` does not occur on incoming edges of state entries.
-- `obo:BFO_0000051` — **has part** — kept for ontology-level data. The server traverses the hierarchy with the union `HAS_PART = (obo:BFO_0000051|lp:LP_0000565)` (`src/index.ts`); use the same union in hand-written queries.
+- `lp:LP_0000565` — parent → child edge the state data graphs (`by/data`, `sn/data`, `rp/data`, …) actually use; children point back via `lp:LP_0000566`. Berlin's data repeats each edge as `obo:BFO_0000051`; the others don't assert it.
+- `obo:BFO_0000051` — **has part**, transitive; `LP_0000565` is its sub-property. Materialised only in the `*/inferences` graphs (every ancestor → every descendant). The server traverses the hierarchy with `HAS_PART = lp:LP_0000565` (`src/index.ts`, `+` for descendants); do the same in hand-written queries.
 - `obo:BFO_0000050` — part of (inverse of `BFO_0000051`)
-- `lp:LP_0000008` — hat Teil; declared as `rdfs:subPropertyOf obo:BFO_0000051`. **State data graphs contain ZERO `lp:LP_0000008` triples** — Virtuoso does no automatic RDFS reasoning, so queries traversing the hierarchy MUST use `(obo:BFO_0000051|lp:LP_0000565)` (or include the `*/inferences` graphs, which are not configured by default).
+- `lp:LP_0000008` — hat Teil; declared as `rdfs:subPropertyOf obo:BFO_0000051`. **State data graphs contain ZERO `lp:LP_0000008` triples** — Virtuoso does no automatic RDFS reasoning, so queries traversing the hierarchy MUST use `lp:LP_0000565` (or include the `*/inferences` graphs, which are not configured by default).
 - `lp:LP_0000026` — hat Jahrgangsstufe (grade level)
 - `lp:LP_0000029` — von Bundesland (state)
 - `lp:LP_0000537` — hat Schulfach (subject)
@@ -101,7 +101,7 @@ The triple store doesn't support automatic reasoning. Two consequences:
    ?lpsubclass rdfs:subClassOf* lp:LP_0000438 .
    ?s rdf:type ?lpsubclass .
    ```
-2. **Property hierarchy** — the materialised triple always uses the most specific OR the most general property, never both. For part-of, the data uses `lp:LP_0000565` (state exports) or `obo:BFO_0000051` (ontology-level) — querying the sub-property `lp:LP_0000008` returns nothing. Either query the super-property directly, or add the per-state `*/inferences` graph (which materialises the inferred triples).
+2. **Property hierarchy** — the materialised triple always uses the most specific OR the most general property, never both. For part-of, the data graphs use `lp:LP_0000565` — querying the sub-property `lp:LP_0000008` returns nothing. Either query the super-property directly, or add the per-state `*/inferences` graph (which materialises the inferred triples).
 
 **`search` context.** `search` matches first (`bif:contains`), then walks up with `HAS_PART+` to the Lehrplan — the ancestor carrying both `lp:LP_0000029` and `lp:LP_0000812` (intermediate Lernbereich / BY wrapper / SN Lehrplanfragment nodes carry `LP_0000029` too, but no Schulart). Never start that path from an unbound `?lp`: Virtuoso times out. It returns one row per match: `s | label | parentLabel | lp | lpLabel | bundesland | schulart | schulfach | jahrgangsstufe` (Jahrgangsstufen comma-joined, long `Jahrgangsstufe N` labels only). Filters `bundesland`, `schulfach`, `schulart` (the latter two require `bundesland`) sit on `?lp`, and make the context block required instead of OPTIONAL. Both paths pick the 50 matches in a `LIMIT 50` subquery first (with filters, the walk-up and the filter triples sit inside it and `?lp` is projected); the outer query only adds labels. Joining the context before the limit made Virtuoso decorate every match (17–19 s unfiltered, 4–7 s BY-filtered).
 
@@ -112,9 +112,9 @@ The triple store doesn't support automatic reasoning. Two consequences:
 - **`list_schulfaecher`** — List school subjects for a state
 - **`list_schularten`** — List school types for a state
 - **`find_lehrplaene`** — Find curricula by state, subject, school type, grade
-- **`get_lehrplan_tree`** — Get hierarchical structure of a Lehrplan (parent → child via `obo:BFO_0000051`). `depth` parameter (default 2, max 10) controls how many levels deep the tree goes. Use `get_children` to drill deeper into specific nodes.
-- **`get_children`** — Get the direct children of a specific node in the Lehrplan hierarchy (via `obo:BFO_0000051`). Use this to drill down into a specific branch after using `get_lehrplan_tree`.
-- **`get_kompetenzen`** — Flat catalogue of all descendant nodes (Kompetenzerwartungen, Lernbereiche, Inhalte, …) reachable from matching Lehrpläne via `obo:BFO_0000051+`, annotated with their class label. Takes the same filters as `find_lehrplaene`. This is the right tool for "Welche Kompetenzen werden in <Bundesland> im Fach <X> in <Schulart> der Jahrgangsstufe <N> entwickelt?"-style questions.
+- **`get_lehrplan_tree`** — Get hierarchical structure of a Lehrplan (parent → child via `lp:LP_0000565`). `depth` parameter (default 2, max 10) controls how many levels deep the tree goes. Use `get_children` to drill deeper into specific nodes.
+- **`get_children`** — Get the direct children of a specific node in the Lehrplan hierarchy (via `lp:LP_0000565`). Use this to drill down into a specific branch after using `get_lehrplan_tree`.
+- **`get_kompetenzen`** — Flat catalogue of all descendant nodes (Kompetenzerwartungen, Lernbereiche, Inhalte, …) reachable from matching Lehrpläne via `lp:LP_0000565+`, annotated with their class label. Takes the same filters as `find_lehrplaene`. This is the right tool for "Welche Kompetenzen werden in <Bundesland> im Fach <X> in <Schulart> der Jahrgangsstufe <N> entwickelt?"-style questions.
 - **`search`** — Full-text search over Lehrplan node label text (Virtuoso `bif:contains`). Matches LABEL TEXT only, not concept type — terms like "Kompetenz" return nothing. Optional `bundesland` and `schulfach` filters.
 
 ## Ontology Documentation

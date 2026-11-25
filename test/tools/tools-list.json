@@ -14,8 +14,8 @@
       "required": [
         "query"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
@@ -25,8 +25,8 @@
     "inputSchema": {
       "type": "object",
       "properties": {},
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
@@ -44,8 +44,8 @@
       "required": [
         "bundesland"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
@@ -63,8 +63,8 @@
       "required": [
         "bundesland"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
@@ -79,31 +79,31 @@
           "description": "State code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...)"
         },
         "schulfach": {
-          "type": "string",
-          "description": "Optional: subject name in German (e.g. Biologie, Mathematik)"
+          "description": "Optional: subject name in German (e.g. Biologie, Mathematik)",
+          "type": "string"
         },
         "schulart": {
-          "type": "string",
-          "description": "Optional: school type name (e.g. Gymnasium, Grundschule)"
+          "description": "Optional: school type name (e.g. Gymnasium, Grundschule)",
+          "type": "string"
         },
         "jahrgangsstufe": {
+          "description": "Optional: grade level (1-13)",
           "type": "integer",
           "minimum": 1,
-          "maximum": 13,
-          "description": "Optional: grade level (1-13)"
+          "maximum": 13
         }
       },
       "required": [
         "bundesland"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
     "name": "get_lehrplan_tree",
     "title": "Get Lehrplan Tree",
-    "description": "Get the hierarchical structure (parent-child via obo:BFO_0000051 'has part' or lp:LP_0000565) of a specific Lehrplan. Use a Lehrplan URI obtained from find_lehrplaene. The depth parameter controls how many levels deep the tree goes (default 2). Use get_children to drill deeper into specific nodes. For the flat list of all competency-level labels (the typical 'welche Kompetenzen werden entwickelt?' question) prefer get_kompetenzen.",
+    "description": "Get the hierarchical structure (parent-child via lp:LP_0000565 'hat direkten Teil') of a specific Lehrplan. Use a Lehrplan URI obtained from find_lehrplaene. The depth parameter controls how many levels deep the tree goes (default 2). Use get_children to drill deeper into specific nodes. For the flat list of all competency-level labels (the typical 'welche Kompetenzen werden entwickelt?' question) prefer get_kompetenzen.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -112,24 +112,24 @@
           "description": "URI of the Lehrplan (from find_lehrplaene results)"
         },
         "depth": {
+          "default": 2,
+          "description": "How many levels deep to retrieve (default 2)",
           "type": "integer",
           "minimum": 1,
-          "maximum": 10,
-          "default": 2,
-          "description": "How many levels deep to retrieve (default 2)"
+          "maximum": 10
         }
       },
       "required": [
         "lehrplanUri"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
     "name": "get_children",
     "title": "Get Children",
-    "description": "Get the direct children of a specific node in the Lehrplan hierarchy (via obo:BFO_0000051 'has part' or lp:LP_0000565). Use this to drill down into a specific branch after using get_lehrplan_tree.",
+    "description": "Get the direct children of a specific node in the Lehrplan hierarchy (via lp:LP_0000565 'hat direkten Teil'). Use this to drill down into a specific branch after using get_lehrplan_tree.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -141,8 +141,8 @@
       "required": [
         "nodeUri"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
@@ -157,29 +157,29 @@
           "description": "Search term (e.g. 'Fisch', 'Evolution')"
         },
         "bundesland": {
-          "type": "string",
-          "description": "Optional: state code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...) to limit search"
+          "description": "Optional: state code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...) to limit search",
+          "type": "string"
         },
         "schulfach": {
-          "type": "string",
-          "description": "Optional: subject name in German (e.g. Biologie, Mathematik) to limit search to a specific subject (requires bundesland)"
+          "description": "Optional: subject name in German (e.g. Biologie, Mathematik) to limit search to a specific subject (requires bundesland)",
+          "type": "string"
         },
         "schulart": {
-          "type": "string",
-          "description": "Optional: school type name (e.g. Gymnasium, Grundschule) to limit search to a specific school type (requires bundesland)"
+          "description": "Optional: school type name (e.g. Gymnasium, Grundschule) to limit search to a specific school type (requires bundesland)",
+          "type": "string"
         }
       },
       "required": [
         "query"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   },
   {
     "name": "get_kompetenzen",
     "title": "Get Kompetenzen",
-    "description": "List all educational content of matching Lehrpläne as a flat catalogue: every descendant node (Kompetenzerwartung, Lernbereich, Inhalt zu den Kompetenzen, …) reachable via (obo:BFO_0000051|lp:LP_0000565)+ together with its class label (e.g. 'Kompetenzerwartung (BY)') and its parent Lehrplan label. This is the right tool for 'Welche Kompetenzen werden in <Bundesland> im Fach <X> in der <Schulart> der Jahrgangsstufe <N> entwickelt?'-style questions. Takes the same filters as find_lehrplaene (bundesland required; schulfach, schulart, jahrgangsstufe optional). If multiple Lehrpläne match the filter set, results are merged — narrow the filters if the response is truncated.",
+    "description": "List all educational content of matching Lehrpläne as a flat catalogue: every descendant node (Kompetenzerwartung, Lernbereich, Inhalt zu den Kompetenzen, …) reachable via lp:LP_0000565+ together with its class label (e.g. 'Kompetenzerwartung (BY)') and its parent Lehrplan label. This is the right tool for 'Welche Kompetenzen werden in <Bundesland> im Fach <X> in der <Schulart> der Jahrgangsstufe <N> entwickelt?'-style questions. Takes the same filters as find_lehrplaene (bundesland required; schulfach, schulart, jahrgangsstufe optional). If multiple Lehrpläne match the filter set, results are merged — narrow the filters if the response is truncated.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -188,25 +188,25 @@
           "description": "State code (BY, SN, RP, ...) or name (Bayern, Sachsen, ...)"
         },
         "schulfach": {
-          "type": "string",
-          "description": "Optional: subject name in German (e.g. Biologie, Mathematik)"
+          "description": "Optional: subject name in German (e.g. Biologie, Mathematik)",
+          "type": "string"
         },
         "schulart": {
-          "type": "string",
-          "description": "Optional: school type name (e.g. Gymnasium, Grundschule)"
+          "description": "Optional: school type name (e.g. Gymnasium, Grundschule)",
+          "type": "string"
         },
         "jahrgangsstufe": {
+          "description": "Optional: grade level (1-13)",
           "type": "integer",
           "minimum": 1,
-          "maximum": 13,
-          "description": "Optional: grade level (1-13)"
+          "maximum": 13
         }
       },
       "required": [
         "bundesland"
       ],
-      "additionalProperties": false,
-      "$schema": "https://json-schema.org/draft/2020-12/schema"
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
     }
   }
 ]

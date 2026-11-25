@@ -83,7 +83,7 @@ All queries use these prefixes:
 PREFIX lp:   <https://w3id.org/lehrplan/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-PREFIX obo:  <http://purl.obolibrary.org/obo/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 ```
 
 ### 1. `list_bundeslaender` — top of the cascade
@@ -163,33 +163,31 @@ the property path is what makes this work. Don't replace it with
 ### 5. `get_node_children` — one level of the topic tree
 
 ```sparql
-SELECT DISTINCT ?child ?childLabel
-  (EXISTS { ?child obo:BFO_0000051 ?gc } AS ?hasChildren)
+SELECT ?child (SAMPLE(?lbl) AS ?childLabel) (MIN(?p) AS ?position) (MAX(?hc) AS ?hasChildren)
 WHERE {
-  <${nodeUri}> obo:BFO_0000051 ?child .
-  FILTER NOT EXISTS {
-    <${nodeUri}> obo:BFO_0000051 ?intermediate .
-    ?intermediate obo:BFO_0000051 ?child .
-    FILTER(?intermediate != ?child)
-  }
-  OPTIONAL { ?child rdfs:label ?childLabel . }
-} ORDER BY DESC(?hasChildren) ?childLabel
+  <${nodeUri}> lp:LP_0000565 ?child .
+  OPTIONAL { ?child rdfs:label ?rl . }
+  OPTIONAL { ?child skos:prefLabel ?pl . }
+  BIND(COALESCE(?rl, ?pl) AS ?lbl)
+  BIND(IF(EXISTS { ?child lp:LP_0000565 ?gc }, 1, 0) AS ?hc)
+  # keep this OPTIONAL after the EXISTS: placed before it, Virtuoso returned 0 for every child
+  OPTIONAL { ?child lp:LP_0000460 ?p }
+} GROUP BY ?child ORDER BY ?position DESC(?hasChildren) ?childLabel LIMIT 1000
 ```
 
-`obo:BFO_0000051` is the "has part" relation. The ontology also declares
-`lp:LP_0000008` ("hat Teil") as a sub-property of it, but the state data
-graphs (`by/data`, `sn/data`, `rp/data`, `bb/data`) contain **zero**
-`LP_0000008` triples — Virtuoso does no property-hierarchy reasoning, so
-querying the sub-property returns nothing. Always query the super-property.
+`lp:LP_0000565` ("hat direkten Teil") is the parent → child edge every
+state data graph asserts (`by/data`, `sn/data`, `rp/data`, `graph/be/data`,
+`graph/bista/data`); children point back via `lp:LP_0000566`. Query it,
+not its super-properties: `obo:BFO_0000051` ("has part", transitive) is
+materialised only in the reasoner's `*/inferences` graphs, where it links
+every ancestor to every descendant (a Lehrplan with 5 chapters and 100 leaf
+bullets shows 105 "children"), and `lp:LP_0000008` ("hat Teil") has zero
+triples anywhere. Virtuoso does no property-hierarchy reasoning, so the
+asserted edge is the only one that gives exactly one level.
 
-**The FILTER NOT EXISTS is load-bearing.** The state data over-asserts
-`BFO_0000051` transitively — a Lehrplan with 5 chapters and 100 leaf
-bullets emits all 105 nodes as direct has-part children. For Bayern
-"Geographie 5" this is 53 raw children where only 5 are truly direct; for
-the RP "Evangelische Religion 5-6" Lehrplan it's 124 → 12. The filter
-excludes any `?child` that's also reachable from `?nodeUri` via an
-intermediate has-part hop, leaving only the truly-direct children. Apply
-it at every level — chapters over-assert their grandchildren too.
+`lp:LP_0000460` ("hat Position") orders siblings as the curriculum does
+where the data has it (most of BY, part of SN); elsewhere the label order
+applies.
 
 `EXISTS` lets you render an expand chevron only on nodes that actually have
 children. Without it, every leaf looks expandable and clicking one wastes a
@@ -402,12 +400,12 @@ don't need an in-app cache layer for this.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `list_bundeslaender` takes seconds | Query reverse-scans `?s lp:LP_0000029 ?uri` (~1.6M triples) to find 16 distinct objects | Query the Bundesland class directly: `?uri a lp:LP_0000040`. |
-| Lehrplan root shows chapters mixed with leaf bullet points | Data over-asserts `obo:BFO_0000051` transitively — every descendant appears as a direct has-part of every ancestor | Add `FILTER NOT EXISTS { … intermediate hop … }` to `get_node_children` so only truly-direct children remain. |
-| Tree expansion returns no children | Query uses `lp:LP_0000008` instead of `obo:BFO_0000051` | Switch to the super-property. State graphs contain zero `LP_0000008` triples. |
+| Lehrplan root shows chapters mixed with leaf bullet points | Query uses the transitive `obo:BFO_0000051` (inferences graphs) — every descendant appears as a direct part of every ancestor | Query the asserted direct edge `lp:LP_0000565`. |
+| Tree expansion returns no children | Query uses `lp:LP_0000008` instead of `lp:LP_0000565` | Use `lp:LP_0000565`. No graph contains `LP_0000008` triples. |
 | `find_lehrplaene` returns nothing for known-valid combos | Hardcoded `?s rdf:type lp:LP_0000438` | Use the `rdfs:subClassOf*` walk — Virtuoso does no automatic reasoning. |
 | Subjects missing for RP/SN/BB | Required `LP_0000812` (Schulart) filter | Make the Schulart filter optional; add an "Alle Schularten" sentinel. |
 | Node labels show as URIs | `FILTER(lang(?label) = "de")` on tree node labels | Drop the language filter — state data labels are mostly untagged. |
-| Expand chevron on every leaf | No `EXISTS` check in `get_node_children` | Add `(EXISTS { ?child obo:BFO_0000051 ?gc } AS ?hasChildren)`. |
+| Expand chevron on every leaf | No `EXISTS` check in `get_node_children` | Add `BIND(IF(EXISTS { ?child lp:LP_0000565 ?gc }, 1, 0) AS ?hc)`. |
 | User can inject SPARQL via URI args | No URI validation before string interpolation | Validate as `http(s)://` URL free of `<` `>` `"` `\` whitespace. |
 
 ## Where the reference code lives

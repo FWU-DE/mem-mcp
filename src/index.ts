@@ -44,10 +44,11 @@ function graphsForBundesland(code: string): string[] {
 
 // --- Hierarchy ---
 
-// Parent → child containment. obo:BFO_0000051 ("has part") is kept for
-// ontology-level data; the state exports (BY, RP, SN, …) link parent → child
-// with lp:LP_0000565 (children point back via lp:LP_0000566).
-const HAS_PART = "(obo:BFO_0000051|lp:LP_0000565)";
+// Parent → child containment: lp:LP_0000565 "hat direkten Teil", the edge every
+// state data graph asserts (children point back via lp:LP_0000566). The transitive
+// obo:BFO_0000051 it specialises exists only in the reasoner's */inferences graphs
+// (Berlin's data repeats it next to LP_0000565), so it adds nothing here.
+const HAS_PART = "lp:LP_0000565";
 
 /**
  * Graph pattern binding `v` to a Lehrplan. Bavaria's Fachlehrplan class LP_0002043
@@ -470,7 +471,7 @@ LIMIT 50`;
     {
       title: "Get Lehrplan Tree",
       description:
-        "Get the hierarchical structure (parent-child via obo:BFO_0000051 'has part' or lp:LP_0000565) of a specific Lehrplan. " +
+        "Get the hierarchical structure (parent-child via lp:LP_0000565 'hat direkten Teil') of a specific Lehrplan. " +
         "Use a Lehrplan URI obtained from find_lehrplaene. " +
         "The depth parameter controls how many levels deep the tree goes (default 2). " +
         "Use get_children to drill deeper into specific nodes. " +
@@ -553,7 +554,7 @@ ORDER BY ?parent ?child`;
     {
       title: "Get Children",
       description:
-        "Get the direct children of a specific node in the Lehrplan hierarchy (via obo:BFO_0000051 'has part' or lp:LP_0000565). " +
+        "Get the direct children of a specific node in the Lehrplan hierarchy (via lp:LP_0000565 'hat direkten Teil'). " +
         "Use this to drill down into a specific branch after using get_lehrplan_tree.",
       inputSchema: toolInput({
         nodeUri: z
@@ -717,7 +718,7 @@ LIMIT 50`;
     {
       title: "Get Kompetenzen",
       description:
-        "List all educational content of matching Lehrpläne as a flat catalogue: every descendant node (Kompetenzerwartung, Lernbereich, Inhalt zu den Kompetenzen, …) reachable via (obo:BFO_0000051|lp:LP_0000565)+ together with its class label (e.g. 'Kompetenzerwartung (BY)') and its parent Lehrplan label. " +
+        "List all educational content of matching Lehrpläne as a flat catalogue: every descendant node (Kompetenzerwartung, Lernbereich, Inhalt zu den Kompetenzen, …) reachable via lp:LP_0000565+ together with its class label (e.g. 'Kompetenzerwartung (BY)') and its parent Lehrplan label. " +
         "This is the right tool for 'Welche Kompetenzen werden in <Bundesland> im Fach <X> in der <Schulart> der Jahrgangsstufe <N> entwickelt?'-style questions. " +
         "Takes the same filters as find_lehrplaene (bundesland required; schulfach, schulart, jahrgangsstufe optional). " +
         "If multiple Lehrpläne match the filter set, results are merged — narrow the filters if the response is truncated.",

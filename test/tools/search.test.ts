@@ -50,8 +50,8 @@ describe("search", () => {
     await search({ query: "Nachhaltigkeit" });
     const q = lastQuery();
     expect(q).toContain(`bif:contains "'Nachhaltigkeit*'"`);
-    expect(q).toContain("?parent (obo:BFO_0000051|lp:LP_0000565) ?s");
-    expect(q).toMatch(/OPTIONAL \{\s*\?lp \(obo:BFO_0000051\|lp:LP_0000565\)\+ \?s/);
+    expect(q).toContain("?parent lp:LP_0000565 ?s");
+    expect(q).toMatch(/OPTIONAL \{\s*\?lp lp:LP_0000565\+ \?s/);
     expect(q).not.toMatch(/\?lp lp:LP_0000029 </);
     // matches are limited before the context join (17–19 s on production graphs otherwise)
     expect(q).toMatch(/\{ SELECT DISTINCT \?s \?label WHERE \{ \?s rdfs:label \?label \. \?label bif:contains [^}]*\} ORDER BY \?s LIMIT 50 \}/);
@@ -64,14 +64,14 @@ describe("search", () => {
       .mockResolvedValue({ head: { vars: VARS }, results: { bindings: [] } });
     await search({ query: "Nachhaltigkeit", bundesland: "BY", schulart: "Gymnasium" });
     const q = lastQuery();
-    expect(q).not.toMatch(/OPTIONAL \{\s*\?lp \(obo:BFO_0000051\|lp:LP_0000565\)\+ \?s/);
+    expect(q).not.toMatch(/OPTIONAL \{\s*\?lp lp:LP_0000565\+ \?s/);
     expect(q).toContain("FROM <http://g/by>");
     // match, walk-up and filters sit INSIDE the LIMIT-50 subquery (limit after filtering);
     // ?lp is projected so the outer context decorates the same Lehrplan
     const inner = q.match(/\{ SELECT DISTINCT \?s \?label \?lp WHERE \{ (.*?) \} ORDER BY \?s LIMIT 50 \}/)?.[1];
     expect(inner).toBeDefined();
     expect(inner).toContain(`bif:contains "'Nachhaltigkeit*'"`);
-    expect(inner).toContain("?lp (obo:BFO_0000051|lp:LP_0000565)+ ?s .");
+    expect(inner).toContain("?lp lp:LP_0000565+ ?s .");
     expect(inner).toContain(`?lp lp:LP_0000029 <${BY}> .`);
     expect(inner).toContain("?lp lp:LP_0000812 <http://sa/gym> .");
     expect(inner).not.toContain("?sa0");
