@@ -16,7 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PORT = 5174;
-const ENDPOINT = 'https://sparql.mem.edufeed.org/sparql/';
+const ENDPOINT = 'https://mem.bmi.fwu.de/sparql'; // no trailing slash: /sparql/ redirects to a login page
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const PREFIXES = `PREFIX lp: <https://w3id.org/lehrplan/ontology/>

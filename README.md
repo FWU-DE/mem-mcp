@@ -261,7 +261,7 @@ Before exposing the service publicly:
 - **Rate-limit at the edge.** The endpoint is anonymous-public; cap requests per source IP in your reverse proxy.
 - **Pin the image tag.** `:latest` makes updates implicit. For deliberate rollouts, change `image:` in `docker-compose.yml` to a release tag (`:vX.Y.Z`) or commit pin (`:sha-<short>`) and bump it on purpose.
 - **Confirm registry access.** `git.edufeed.org/laoc/mem-mcp` may be private. If `docker compose pull` fails with `unauthorized`, run `docker login git.edufeed.org` once on the host (or set the package to public in Forgejo).
-- **Allow egress to the SPARQL endpoint.** The container must reach `https://sparql.mem.edufeed.org/sparql/` (or whatever `SPARQL_ENDPOINT` points at). If outbound traffic is firewalled, allow-list that host.
+- **Allow egress to the SPARQL endpoint.** The container must reach `https://sparql-mirror.mem.edufeed.org/sparql` (or whatever `SPARQL_ENDPOINT` points at). If outbound traffic is firewalled, allow-list that host.
 
 ### Building locally (development only)
 

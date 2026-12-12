@@ -33,7 +33,7 @@ The `+T`/`+A`/`+R` buttons push the node into `teaches`/`assesses`/`competencyRe
 
 ```
 ┌─ Browser ───────────────────────┐    ┌─ App server ──────────────┐    ┌─ SPARQL endpoint ──────┐
-│ CurriculumPicker (cascade)      │    │ POST /api/curricula        │    │ sparql.mem.edufeed.org │
+│ CurriculumPicker (cascade)      │    │ POST /api/curricula        │    │ mem.bmi.fwu.de/sparql  │
 │ CurriculumTree   (lazy tree)    │───▶│  whitelist tool name       │───▶│ Virtuoso, all graphs   │
 │  POST { tool, args }            │    │  validate URIs             │    │ loaded as default      │
 │                                 │    │  build SPARQL from template │    │                        │
@@ -43,11 +43,11 @@ The `+T`/`+A`/`+R` buttons push the node into `teaches`/`assesses`/`competencyRe
 
 ### Do I need that server proxy at all?
 
-For the MEM endpoint specifically: **yes, but mostly for CORS.** The public
-Virtuoso at `sparql.mem.edufeed.org` doesn't set
-`Access-Control-Allow-Origin`, so a browser on any other origin can't read
-its responses. Most SPARQL stores ship with CORS closed by default — so
-in practice you almost always end up with a proxy.
+For the MEM endpoint specifically: **not for CORS.** FWU's public Virtuoso
+at `https://mem.bmi.fwu.de/sparql` answers with `Access-Control-Allow-Origin`
+for the requesting origin, so a browser can read its responses directly.
+Most SPARQL stores ship with CORS closed by default, though — so with other
+endpoints you almost always end up with a proxy.
 
 **You can skip the proxy when** any of these is true:
 

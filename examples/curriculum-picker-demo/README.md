@@ -21,11 +21,11 @@ until you go via the proxy.
 ## What's here
 
 - **`proxy.mjs`** — ~120 lines. Serves the static HTML and proxies
-  `POST /api/curricula` to `https://sparql.mem.edufeed.org/sparql/`.
-  The proxy exists for **CORS**, not security: the Virtuoso endpoint
-  doesn't set `Access-Control-Allow-Origin`, so a browser on any other
-  origin can't read its responses directly. If your endpoint allows CORS,
-  you can call it from the browser with no server in the middle.
+  `POST /api/curricula` to `https://mem.bmi.fwu.de/sparql`.
+  The proxy exists for **CORS**, not security: many SPARQL endpoints
+  don't set `Access-Control-Allow-Origin`, so a browser on any other
+  origin can't read their responses directly. If your endpoint allows CORS
+  (FWU's does), you can call it from the browser with no server in the middle.
 - **`index.html`** — ~330 lines. Vanilla JS, no framework, no build.
   The cascade is plain `change` listeners; the tree is recursive
   DOM construction with a per-node fetch cache.

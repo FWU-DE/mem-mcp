@@ -10,12 +10,14 @@ MCP server that queries the MEM (Metadata for Education Media) ontology via a SP
 - **SDK:** MCP v2 — `McpServer` from `@modelcontextprotocol/server` with `registerTool()` and `zod` 4 schemas (wrap arguments with `toolInput()` in `src/index.ts`). `@modelcontextprotocol/sdk` (v1) is a devDependency only: the test client that stands for deployed 2025-era clients.
 - **Protocol:** dual-era. Requests with a `_meta` protocol version are served per request as revision 2026-07-28 (`createMcpHandler`); everything else keeps the 2025-era wiring in `src/http.ts` (sessions via `initialize`, or one stateless answer). stdio uses `serveStdio`, which serves both. Never drop the 2025-era leg — claude.ai, Claude Code and edufeed-app depend on it.
 - **Tool definitions are pinned** in `test/tools/tools-list.json` (names, order, descriptions, input schemas). Change it only on purpose: `WRITE_TOOLS_LIST=1 npx vitest run test/tools/tools-list.test.ts`.
-- **Data source:** SPARQL endpoint at `http://sparql.mem.edufeed.org/sparql/`
+- **Data source:** SPARQL endpoint, by default edufeed's mirror `https://sparql-mirror.mem.edufeed.org/sparql`
 - **Runtime:** Node.js, TypeScript, ES modules
 
 ## SPARQL Endpoint
 
-Endpoint: `http://sparql.mem.edufeed.org/sparql/`
+Endpoint: `https://sparql-mirror.mem.edufeed.org/sparql` — edufeed's mirror, synced nightly from FWU's `https://mem.bmi.fwu.de/sparql` (no trailing slash there: `/sparql/` redirects to a login page). FWU updates data only on that endpoint since 2026-12; `sparql.mem.edufeed.org` is stale.
+
+FWU's endpoint has no standalone ontology / Schulart / Schulfach graphs (each state graph embeds its own subset), but this server requires all three. The mirror loads them from the Turtle files on `fwu-de.github.io` under their `owl:versionIRI`, so point `SPARQL_ENDPOINT` at the mirror, not at FWU.
 
 ### Named Graphs
 
@@ -27,6 +29,7 @@ Configured via environment variables (see Configuration section). Infrastructure
 - `GRAPH_STATE_SN` — Sachsen
 - `GRAPH_STATE_BY` — Bayern
 - `GRAPH_STATE_RP` — Rheinland-Pfalz
+- `GRAPH_STATE_BE` — Berlin (shared BE/BB Rahmenlehrpläne, `…/lehrplan/graph/be/data`)
 
 ### Ontology Prefixes
 
