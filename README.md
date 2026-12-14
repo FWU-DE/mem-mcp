@@ -54,6 +54,24 @@ The server will fail at startup if required variables are missing.
 
 State graphs are discovered dynamically — adding a new state requires only a new `GRAPH_STATE_<CODE>` entry in `.env`.
 
+**Working endpoint:**
+
+```bash
+SPARQL_ENDPOINT=https://sparql-mirror.mem.edufeed.org/sparql
+```
+
+This is edufeed's nightly mirror of FWU's endpoint `https://mem.bmi.fwu.de/sparql`. Point `SPARQL_ENDPOINT` at the mirror, not at FWU: FWU's endpoint has no standalone ontology / Schulart / Schulfach graphs, which this server requires. The graph URIs that match the mirror (ontology, Schulart, Schulfach, and the state graphs for SN, BY, RP, BE) are the defaults in [`.env.example`](.env.example) — copy them from there, since their versions change.
+
+### Hosted server (no install)
+
+A public instance runs at `https://mcp.mem.edufeed.org/mcp`, no credentials needed. For Claude Code:
+
+```bash
+claude mcp add --transport http mem-ontology https://mcp.mem.edufeed.org/mcp
+```
+
+In claude.ai or Claude Desktop, add the same URL as a custom connector. The sections below are for running the server locally.
+
 ### For Claude Code
 
 Add a `.mcp.json` file in the project root:
